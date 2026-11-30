@@ -1,0 +1,268 @@
+#!/usr/bin/env python3
+"""Generate and maintain single-instance focus/toggle .desktop wrappers.
+
+Wraps visible Application .desktop entries into ~/.local/share/applications/
+(and wraps ~/Desktop/*.desktop in-place with backups) so launching any app
+from Albert, Caelestia Launcher, Fuzzel, gtk-launch, or file managers routes
+through desktop-focus-launch.
+"""
+
+from __future__ import annotations
+
+import os
+import shlex
+import shutil
+import subprocess
+from pathlib import Path
+
+HOME = Path.home()
+XDG_DATA_HOME = Path(os.environ.get("XDG_DATA_HOME", HOME / ".local/share"))
+LOCAL_APPS_DIR = XDG_DATA_HOME / "applications"
+SYSTEM_APP_DIRS = [
+    Path("/usr/share/applications"),
+    Path("/usr/local/share/applications"),
+]
+DESKTOP_DIR = HOME / "Desktop"
+BACKUP_ROOT = XDG_DATA_HOME / "focus-launcher" / "backups"
+LAUNCHER_BIN = HOME / ".local/bin" / "desktop-focus-launch"
+
+WRAPPER_META_KEYS = {
+    "X-Focus-Wrapper",
+    "X-Focus-Source",
+    "X-Original-Exec",
+    "X-Original-Terminal",
+}
+
+
+def xdg_quote_arg(arg: str) -> str:
+    if not arg:
+        return '""'
+    if not any(c in arg for c in ' \t\n"\'\\><~|&;$*?()#`'):
+        return arg
+    escaped = arg.replace("\\", "\\\\").replace('"', '\\"').replace("$", "\\$").replace("`", "\\`")
+    return f'"{escaped}"'
+
+
+def extract_field_code(raw_exec: str) -> str:
+    try:
+        tokens = shlex.split(raw_exec)
+    except Exception:
+        tokens = raw_exec.split()
+    for code in ("%U", "%u", "%F", "%f"):
+        if code in tokens:
+            return code
+    for tok in tokens:
+        for code in ("%U", "%u", "%F", "%f"):
+            if code in tok:
+                return code
+    return ""
+
+
+def parse_desktop_entry_section(text: str) -> dict[str, str]:
+    values: dict[str, str] = {}
+    in_entry = False
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            in_entry = line == "[Desktop Entry]"
+            continue
+        if not in_entry or "=" not in raw_line:
+            continue
+        key, val = raw_line.split("=", 1)
+        values[key.strip()] = val.strip()
+    return values
+
+
+def render_wrapped_desktop(
+    source_text: str,
+    target_arg: str,
+    source_path: Path | None,
+) -> str | None:
+    meta = parse_desktop_entry_section(source_text)
+    if not meta:
+        return None
+    if meta.get("Type", "") != "Application":
+        return None
+    if meta.get("NoDisplay", "").lower() == "true" or meta.get("Hidden", "").lower() == "true":
+        return None
+
+    is_wrapped = meta.get("X-Focus-Wrapper") == "1"
+    orig_exec = meta.get("X-Original-Exec", "").strip() if is_wrapped else meta.get("Exec", "").strip()
+    if not orig_exec:
+        return None
+
+    if is_wrapped:
+        orig_term = meta.get("X-Original-Terminal", "").lower() == "true"
+    else:
+        orig_term = meta.get("Terminal", "").lower() == "true"
+
+    field_code = extract_field_code(orig_exec)
+    exec_line = f"{xdg_quote_arg(str(LAUNCHER_BIN))} {xdg_quote_arg(target_arg)}"
+    if field_code:
+        exec_line = f"{exec_line} {field_code}"
+
+    lines = source_text.splitlines()
+    out_lines: list[str] = []
+    in_entry = False
+    entry_closed = False
+
+    def append_wrapper_meta() -> None:
+        out_lines.append("X-Focus-Wrapper=1")
+        if source_path is not None:
+            out_lines.append(f"X-Focus-Source={source_path}")
+        out_lines.append(f"X-Original-Exec={orig_exec}")
+        if orig_term:
+            out_lines.append("X-Original-Terminal=true")
+
+    for raw_line in lines:
+        stripped = raw_line.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            if in_entry and not entry_closed:
+                append_wrapper_meta()
+                entry_closed = True
+            in_entry = stripped == "[Desktop Entry]"
+            out_lines.append(raw_line)
+            continue
+
+        if in_entry and "=" in raw_line and not stripped.startswith("#"):
+            key = raw_line.split("=", 1)[0].strip()
+            if key in WRAPPER_META_KEYS:
+                continue
+            if key == "Exec":
+                out_lines.append(f"Exec={exec_line}")
+                continue
+            if key == "DBusActivatable":
+                out_lines.append("DBusActivatable=false")
+                continue
+            if key == "Terminal" and orig_term:
+                out_lines.append("Terminal=false")
+                continue
+
+        out_lines.append(raw_line)
+
+    if in_entry and not entry_closed:
+        append_wrapper_meta()
+
+    trailing_nl = "\n" if source_text.endswith("\n") or out_lines else ""
+    return "\n".join(out_lines) + trailing_nl
+
+
+def write_if_changed(path: Path, new_content: str, mode: int | None = None) -> bool:
+    if path.exists():
+        try:
+            if path.read_text(encoding="utf-8") == new_content:
+                return False
+        except Exception:
+            pass
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = path.with_suffix(".desktop.tmp")
+    tmp_path.write_text(new_content, encoding="utf-8")
+    if mode is not None:
+        os.chmod(tmp_path, mode)
+    tmp_path.replace(path)
+    return True
+
+
+def backup_original(path: Path, category: str) -> None:
+    meta = parse_desktop_entry_section(path.read_text(encoding="utf-8", errors="replace"))
+    if meta.get("X-Focus-Wrapper") == "1":
+        return
+    dest = BACKUP_ROOT / category / path.name
+    if not dest.exists():
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, dest)
+
+
+def sync() -> int:
+    LOCAL_APPS_DIR.mkdir(parents=True, exist_ok=True)
+    changed_apps = False
+
+    # 1. Collect system .desktop files (local/share overrides /usr/share)
+    system_entries: dict[str, Path] = {}
+    for sys_dir in SYSTEM_APP_DIRS:
+        if not sys_dir.is_dir():
+            continue
+        for p in sorted(sys_dir.glob("*.desktop")):
+            if p.is_file():
+                system_entries[p.name] = p
+
+    # 2. Remove stale wrappers whose system source vanished
+    for local_p in sorted(LOCAL_APPS_DIR.glob("*.desktop")):
+        if not local_p.is_file():
+            continue
+        txt = local_p.read_text(encoding="utf-8", errors="replace")
+        meta = parse_desktop_entry_section(txt)
+        if meta.get("X-Focus-Wrapper") == "1":
+            src_str = meta.get("X-Focus-Source", "").strip()
+            if src_str:
+                src_p = Path(src_str)
+                if not src_p.exists() or local_p.name not in system_entries:
+                    local_p.unlink()
+                    changed_apps = True
+
+    # 3. Wrap or update system .desktop overrides in ~/.local/share/applications
+    for filename, sys_path in system_entries.items():
+        local_p = LOCAL_APPS_DIR / filename
+        if local_p.exists():
+            local_txt = local_p.read_text(encoding="utf-8", errors="replace")
+            local_meta = parse_desktop_entry_section(local_txt)
+            # Preserve user-owned overrides (not generated from system_entries)
+            if local_meta.get("X-Focus-Wrapper") != "1" or not local_meta.get("X-Focus-Source"):
+                if local_meta.get("X-Focus-Wrapper") != "1":
+                    backup_original(local_p, "applications")
+                wrapped = render_wrapped_desktop(local_txt, filename, None)
+                if wrapped and write_if_changed(local_p, wrapped, mode=local_p.stat().st_mode & 0o777):
+                    changed_apps = True
+                continue
+
+        sys_text = sys_path.read_text(encoding="utf-8", errors="replace")
+        wrapped = render_wrapped_desktop(sys_text, filename, sys_path)
+        if wrapped:
+            if write_if_changed(local_p, wrapped):
+                changed_apps = True
+        elif local_p.exists():
+            # e.g. system entry became NoDisplay=true
+            local_meta = parse_desktop_entry_section(local_p.read_text(encoding="utf-8", errors="replace"))
+            if local_meta.get("X-Focus-Wrapper") == "1":
+                local_p.unlink()
+                changed_apps = True
+
+    # 4. Wrap user-only .desktop entries in ~/.local/share/applications
+    for local_p in sorted(LOCAL_APPS_DIR.glob("*.desktop")):
+        if not local_p.is_file() or local_p.name in system_entries:
+            continue
+        txt = local_p.read_text(encoding="utf-8", errors="replace")
+        meta = parse_desktop_entry_section(txt)
+        if meta.get("X-Focus-Wrapper") != "1":
+            backup_original(local_p, "applications")
+        wrapped = render_wrapped_desktop(txt, local_p.name, None)
+        if wrapped and write_if_changed(local_p, wrapped):
+            changed_apps = True
+
+    # 5. Wrap ~/Desktop/*.desktop files in-place too
+    if DESKTOP_DIR.is_dir():
+        for desk_p in sorted(DESKTOP_DIR.glob("*.desktop")):
+            if not desk_p.is_file():
+                continue
+            txt = desk_p.read_text(encoding="utf-8", errors="replace")
+            meta = parse_desktop_entry_section(txt)
+            if meta.get("X-Focus-Wrapper") != "1":
+                backup_original(desk_p, "Desktop")
+            wrapped = render_wrapped_desktop(txt, str(desk_p), None)
+            if wrapped:
+                write_if_changed(desk_p, wrapped, mode=desk_p.stat().st_mode & 0o777)
+
+    if changed_apps and shutil.which("update-desktop-database"):
+        subprocess.run(
+            ["update-desktop-database", str(LOCAL_APPS_DIR)],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(sync())

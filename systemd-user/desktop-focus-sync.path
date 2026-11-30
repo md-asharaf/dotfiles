@@ -1,0 +1,13 @@
+[Unit]
+Description=Watch XDG application directories for .desktop changes
+
+[Path]
+PathChanged=/usr/share/applications
+PathChanged=/usr/local/share/applications
+PathChanged=%h/.local/share/applications
+PathChanged=%h/Desktop
+TriggerLimitIntervalSec=10s
+TriggerLimitBurst=5
+
+[Install]
+WantedBy=default.target

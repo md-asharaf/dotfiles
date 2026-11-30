@@ -1,0 +1,6 @@
+[Unit]
+Description=Sync single-instance .desktop focus wrappers
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/sync-desktop-focus-wrappers

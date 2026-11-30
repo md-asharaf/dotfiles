@@ -1,0 +1,152 @@
+#!/usr/bin/env bash
+
+if pgrep -x fuzzel > /dev/null; then
+    pkill -x fuzzel
+    exit 0
+fi
+
+python3 - << 'PYEOF'
+import os, glob, json, configparser, subprocess, urllib.parse
+
+# 1. Desktop files se clean Name, Icon, Exec aur WMClass nikalo (XDG user dir takes precedence)
+dirs = [os.path.expanduser("~/.local/share/applications"), "/usr/local/share/applications", "/usr/share/applications"]
+seen_ids = set()
+seen_names = set()
+apps = []
+class_to_app = {}
+
+for d in dirs:
+    if not os.path.isdir(d):
+        continue
+    for path in sorted(glob.glob(os.path.join(d, "*.desktop"))):
+        desktop_id = os.path.basename(path)
+        if desktop_id in seen_ids:
+            continue
+        seen_ids.add(desktop_id)
+        cp = configparser.ConfigParser(interpolation=None, strict=False)
+        try:
+            cp.read(path, encoding="utf-8")
+            if "Desktop Entry" not in cp:
+                continue
+            entry = cp["Desktop Entry"]
+            if entry.getboolean("NoDisplay", False) or entry.getboolean("Hidden", False):
+                continue
+            name = entry.get("Name", "").strip()
+            icon = entry.get("Icon", "application-x-executable").strip()
+            wm_class = entry.get("StartupWMClass", "").strip().lower()
+            raw_exec = (entry.get("X-Original-Exec", "") or entry.get("Exec", "")).strip()
+            clean_exec = " ".join([p for p in raw_exec.split() if not p.startswith("%")])
+            parts = clean_exec.split()
+            exec_base = os.path.basename(parts[0]).lower() if parts else ""
+
+            if name and name not in seen_names:
+                seen_names.add(name)
+                app_obj = {
+                    "display": name,
+                    "icon": icon,
+                    "type": "app",
+                    "target": desktop_id,
+                    "wm_class": wm_class,
+                    "exec_base": exec_base,
+                }
+                apps.append(app_obj)
+                if wm_class:
+                    class_to_app[wm_class] = app_obj
+                if exec_base:
+                    class_to_app[exec_base] = app_obj
+        except Exception:
+            pass
+
+# 2. Open Windows ko saaf macOS format me dikhao
+items = []
+try:
+    out = subprocess.check_output(["hyprctl", "clients", "-j"], text=True)
+    clients = json.loads(out)
+    for c in clients:
+        if not c.get("mapped") or not c.get("title"):
+            continue
+        cls = c.get("class", "")
+        cls_low = cls.lower()
+        title = c["title"].strip()
+
+        matched_app = class_to_app.get(cls_low)
+        if not matched_app:
+            for k, v in class_to_app.items():
+                if k and (k in cls_low or cls_low in k):
+                    matched_app = v
+                    break
+
+        clean_app_name = matched_app["display"] if matched_app else cls.split(".")[-1].capitalize()
+        clean_icon = matched_app["icon"] if matched_app else cls_low
+
+        short_title = title.replace(f"— {clean_app_name}", "").replace(f"- {clean_app_name}", "").strip()
+        display_text = f"{clean_app_name}  —  {short_title}" if short_title and short_title.lower() != clean_app_name.lower() else clean_app_name
+
+        items.append({
+            "display": display_text,
+            "icon": clean_icon,
+            "type": "win",
+            "target": c["address"],
+            "ws_name": c.get("workspace", {}).get("name", ""),
+        })
+except Exception:
+    pass
+
+apps.sort(key=lambda x: x["display"].lower())
+items.extend(apps)
+
+# 3. Fuzzel menu run karo
+fuzzel_input = b"".join(
+    f"{item['display']}\0icon\x1f{item['icon']}\n".encode("utf-8")
+    for item in items
+)
+
+proc = subprocess.run(
+    ["fuzzel", "--dmenu", "--index", "--placeholder=Spotlight Search..."],
+    input=fuzzel_input,
+    stdout=subprocess.PIPE,
+)
+
+choice = proc.stdout.decode("utf-8").strip()
+if not choice:
+    exit(0)
+
+def focus_window(win):
+    ws_name = win.get("ws_name", "")
+    addr = win["target"]
+    if ws_name.startswith("special:"):
+        subprocess.run(["hyprctl", "dispatch", f'hl.dsp.focus({{ workspace = "{ws_name}" }})'])
+    else:
+        mons = json.loads(subprocess.check_output(["hyprctl", "monitors", "-j"], text=True))
+        focused = next((m for m in mons if m.get("focused")), mons[0] if mons else None)
+        active_sp = (focused.get("specialWorkspace") or {}).get("name", "") if focused else ""
+        if active_sp.startswith("special:"):
+            sp = active_sp.split(":", 1)[1]
+            subprocess.run(["hyprctl", "dispatch", f'hl.dsp.workspace.toggle_special("{sp}")'])
+    subprocess.run(["hyprctl", "dispatch", f'hl.dsp.focus({{ window = "address:{addr}" }})'])
+
+if choice.isdigit():
+    idx = int(choice)
+    if idx < len(items):
+        selected = items[idx]
+        if selected["type"] == "win":
+            focus_window(selected)
+        elif selected["type"] == "app":
+            subprocess.Popen(
+                [os.path.expanduser("~/.local/bin/desktop-focus-launch"), selected["target"]],
+                start_new_session=True,
+            )
+    exit(0)
+
+try:
+    calc = subprocess.check_output(["qalc", "-t", choice], text=True, stderr=subprocess.DEVNULL).strip()
+    if calc and "error" not in calc.lower():
+        subprocess.run(["wl-copy"], input=calc, text=True)
+        subprocess.run(["notify-send", "Spotlight Calculator", f"{choice} = {calc} (Copied)"])
+        exit(0)
+except Exception:
+    pass
+
+query = urllib.parse.quote(choice)
+subprocess.Popen(["xdg-open", f"https://www.google.com/search?q={query}"], start_new_session=True)
+PYEOF

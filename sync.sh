@@ -17,6 +17,7 @@ REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 DRY_RUN=false
 CLEAN=false
+FORCE=false
 
 # Print usage
 usage() {
@@ -24,6 +25,7 @@ usage() {
     echo -e "Options:"
     echo -e "  -d, --dry-run   Preview the synchronization without copying files"
     echo -e "  -c, --clean     Delete files in the repo that no longer exist in local config (rsync --delete)"
+    echo -e "  -f, --force     Overwrite repo files even when they are newer than the local copy"
     echo -e "  -h, --help      Show this help message"
     exit 0
 }
@@ -33,6 +35,7 @@ while [[ "$#" -gt 0 ]]; do
     case $1 in
         -d|--dry-run) DRY_RUN=true ;;
         -c|--clean) CLEAN=true ;;
+        -f|--force) FORCE=true ;;
         -h|--help) usage ;;
         *) echo -e "${RED}Unknown option: $1${RESET}"; usage ;;
     esac
@@ -48,7 +51,10 @@ if [ "$CLEAN" = true ]; then
 fi
 
 # Define base rsync options
-RSYNC_OPTS=(-av --update)
+RSYNC_OPTS=(-av)
+if [ "$FORCE" = false ]; then
+    RSYNC_OPTS+=(--update)
+fi
 RSYNC_OPTS+=(--exclude=".git/")
 RSYNC_OPTS+=(--exclude="node_modules/")
 RSYNC_OPTS+=(--exclude=".venv/")
@@ -57,6 +63,20 @@ RSYNC_OPTS+=(--exclude=".cache/")
 RSYNC_OPTS+=(--exclude="undo/")
 RSYNC_OPTS+=(--exclude="swap/")
 RSYNC_OPTS+=(--exclude=".DS_Store")
+RSYNC_OPTS+=(--exclude="__pycache__/")
+RSYNC_OPTS+=(--exclude="default.target.wants/")
+RSYNC_OPTS+=(--exclude="notes.json")
+RSYNC_OPTS+=(--exclude="face.jpg")
+RSYNC_OPTS+=(--exclude="/README.md")
+RSYNC_OPTS+=(--exclude="/LICENSE")
+RSYNC_OPTS+=(--exclude="/.gitignore")
+RSYNC_OPTS+=(--exclude="/.neoconf.json")
+RSYNC_OPTS+=(--exclude="/lua/plugins/example.lua")
+RSYNC_OPTS+=(--exclude="/screenshots/")
+RSYNC_OPTS+=(--exclude="/user_preferences.json")
+RSYNC_OPTS+=(--exclude="/scheme/current.lua")
+RSYNC_OPTS+=(--exclude="/scheme/current.conf")
+RSYNC_OPTS+=(--exclude="/themes/caelestia.json")
 
 if [ "$CLEAN" = true ]; then
     RSYNC_OPTS+=(--delete)
@@ -72,9 +92,19 @@ MAPPINGS=(
     "~/.config/fastfetch|fastfetch|dir"
     "~/.config/hypr|hypr|dir"
     "~/.config/nvim|nvim|dir"
-    "~/.config/quickshell/caelestia|quickshell/caelestia|dir"
     "~/.config/warp-terminal|warp-terminal|dir"
     "~/.config/zed|zed|dir"
+    "~/.config/spotlight|spotlight|dir"
+    "~/.config/systemd/user|systemd-user|dir"
+    "~/.local/bin/desktop-focus-launch|local-bin/desktop-focus-launch|file"
+    "~/.local/bin/sync-desktop-focus-wrappers|local-bin/sync-desktop-focus-wrappers|file"
+    "~/.local/bin/caelestia-launch|local-bin/caelestia-launch|file"
+    "~/.local/bin/check-windows|local-bin/check-windows|file"
+    "~/.local/bin/mac-spotlight|local-bin/mac-spotlight|file"
+    "~/.config/chrome-flags.conf|flags/chrome-flags.conf|file"
+    "~/.config/antigravity-ide-flags.conf|flags/antigravity-ide-flags.conf|file"
+    "~/.config/code-flags.conf|flags/code-flags.conf|file"
+    "~/.config/spotify-flags.conf|flags/spotify-flags.conf|file"
     "~/.zshrc|zsh/.zshrc|file"
     "~/.p10k.zsh|zsh/.p10k.zsh|file"
 )
@@ -129,6 +159,26 @@ for entry in "${MAPPINGS[@]}"; do
     IFS="|" read -r src dest type <<< "$entry"
     sync_path "$src" "$dest" "$type"
 done
+
+SECRET_PATTERN='(API_KEY|MASTER_KEY|SECRET|TOKEN|PASSWORD)[A-Z_]*=["'\''][^"'\'']{8,}|sk-[A-Za-z0-9_-]{32,}|nvapi-[A-Za-z0-9_-]{20,}|github_pat_[A-Za-z0-9_]{20,}|ghp_[A-Za-z0-9]{30,}|AIza[0-9A-Za-z_-]{30,}|-----BEGIN [A-Z ]*PRIVATE KEY-----'
+
+scrub_secrets() {
+    if [ -d "$REPO_DIR/zed" ]; then
+        find "$REPO_DIR/zed" -type f -name '*.json' -exec sed -i -E 's/github_pat_[A-Za-z0-9_]+/REDACTED_GITHUB_TOKEN/g' {} +
+    fi
+    local leaks
+    leaks="$(grep -rIlE "$SECRET_PATTERN" "$REPO_DIR" --exclude-dir=.git --exclude=sync.sh || true)"
+    if [ -n "$leaks" ]; then
+        echo -e "${RED}Secrets found in the repository copy. Nothing was staged:${RESET}"
+        echo "$leaks"
+        echo -e "${YELLOW}Move them to ~/.zshenv-secrets or another untracked file, then run again.${RESET}"
+        exit 1
+    fi
+}
+
+if [ "$DRY_RUN" = false ]; then
+    scrub_secrets
+fi
 
 # Git operations
 if [ "$DRY_RUN" = false ]; then

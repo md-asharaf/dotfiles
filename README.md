@@ -38,5 +38,11 @@ Run the sync script:
 * **`-c, --clean`**: Destructive synchronization using `rsync --delete`. Removes files in the repository if they have been deleted from your local configurations.
 * **`-h, --help`**: Display script usage directions.
 
+### Tracked paths
+`spotlight/` (shell and backend), `systemd-user/` (user units without `default.target.wants/`), `local-bin/` (launcher and window-check scripts) and `flags/` (Chromium and Electron flag files) are synced too. `__pycache__/`, `notes.json` and `face.jpg` are excluded.
+
+### Secrets
+API keys live in `~/.zshenv-secrets` (mode 600, never synced) and `.zshrc` sources it. After every sync the script redacts the Zed GitHub token in the repository copy and stops before staging if any known secret pattern is still present.
+
 ### Post-Sync Git Flow
 Once files are successfully synchronized, the script will show a `git status` summary and interactively prompt you to stage all changes (`git add .`), compose a commit message, and push the updates directly to GitHub.

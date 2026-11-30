@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+
+set -u
+
+APP_ID="${1:-}"
+STARTUP_CLASS="${2:-}"
+
+if [[ -z "$APP_ID" ]]; then
+  exit 1
+fi
+
+exec "$HOME/.local/bin/desktop-focus-launch" --direct "$APP_ID" "$STARTUP_CLASS"
