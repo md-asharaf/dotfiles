@@ -70,7 +70,7 @@ PanelWindow {
         anchors.fill: parent
         radius: 18
         clip: true
-        color: "#E818181C"
+        color: "#B416161A"
         border.width: 1
         border.color: "#38FFFFFF"
         focus: true
@@ -192,7 +192,42 @@ PanelWindow {
 
                     Item { width: 1; height: 4 }
 
-                    // macOS Month Calendar Card
+                    Item {
+                        width: panel.width - 24
+                        height: 110
+                        visible: root.ncItems.length === 0
+
+                        Column {
+                            anchors.centerIn: parent
+                            spacing: 6
+
+                            Text {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                text: "󰂚"
+                                color: Qt.rgba(1, 1, 1, 0.35)
+                                font { family: "JetBrainsMono Nerd Font"; pixelSize: 28 }
+                            }
+                            Text {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                text: "No Notifications"
+                                color: "#888898"
+                                font { family: "Inter"; pixelSize: 13; weight: Font.Medium }
+                            }
+                        }
+                    }
+
+                    Repeater {
+                        model: root.ncItems
+                        delegate: NotifCard {
+                            required property var modelData
+                            required property int index
+                            width: panel.width - 24
+                            notif: modelData
+                            onDismiss: root.dismissOne(index)
+                        }
+                    }
+
+                    // macOS Month Calendar Card (below notifications, like macOS Notification Centre)
                     Rectangle {
                         width: panel.width - 24
                         height: calCol.implicitHeight + 20
@@ -268,41 +303,6 @@ PanelWindow {
                                     }
                                 }
                             }
-                        }
-                    }
-
-                    Item {
-                        width: panel.width - 24
-                        height: 220
-                        visible: root.ncItems.length === 0
-
-                        Column {
-                            anchors.centerIn: parent
-                            spacing: 8
-
-                            Text {
-                                anchors.horizontalCenter: parent.horizontalCenter
-                                text: "󰂚"
-                                color: Qt.rgba(1, 1, 1, 0.35)
-                                font { family: "JetBrainsMono Nerd Font"; pixelSize: 34 }
-                            }
-                            Text {
-                                anchors.horizontalCenter: parent.horizontalCenter
-                                text: "No Notifications"
-                                color: "#888898"
-                                font { family: "Inter"; pixelSize: 14; weight: Font.Medium }
-                            }
-                        }
-                    }
-
-                    Repeater {
-                        model: root.ncItems
-                        delegate: NotifCard {
-                            required property var modelData
-                            required property int index
-                            width: panel.width - 24
-                            notif: modelData
-                            onDismiss: root.dismissOne(index)
                         }
                     }
 

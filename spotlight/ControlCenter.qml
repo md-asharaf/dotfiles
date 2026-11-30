@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Layouts
-import QtQuick.Effects
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Hyprland
@@ -41,13 +40,23 @@ Item {
         return list;
     }
 
+    property MprisPlayer lastPlayingPlayer: null
+
     readonly property MprisPlayer player: {
         const players = Mpris.players.values;
         if (!players || players.length === 0)
             return null;
         for (let i = 0; i < players.length; i++) {
-            if (players[i].playbackState === MprisPlaybackState.Playing)
+            if (players[i].playbackState === MprisPlaybackState.Playing) {
+                lastPlayingPlayer = players[i];
                 return players[i];
+            }
+        }
+        if (lastPlayingPlayer) {
+            for (let i = 0; i < players.length; i++) {
+                if (players[i] === lastPlayingPlayer)
+                    return lastPlayingPlayer;
+            }
         }
         return players[0];
     }
@@ -55,10 +64,28 @@ Item {
     property bool showWifiList: false
     property bool showBtList: false
     property bool showAudioList: false
-    property bool showWallpapers: false
     property string promptWifiSsid: ""
+    property string lastTriedWifiSsid: ""
+    property string connectingWifi: ""
+    property string connectingBt: ""
     property bool btScanning: false
     property bool wifiScanning: false
+
+    onStateChanged: {
+        connectingWifi = "";
+        connectingBt = "";
+        if (state && state.wifiError && state.wifiError !== "" && lastTriedWifiSsid !== "") {
+            promptWifiSsid = lastTriedWifiSsid;
+            lastTriedWifiSsid = "";
+        }
+    }
+
+    function openSection(section): void {
+        showWifiList  = (section === "wifi") ? !showWifiList : false;
+        showBtList    = (section === "bt") ? !showBtList : false;
+        showAudioList = (section === "audio") ? !showAudioList : false;
+        if (!showWifiList) promptWifiSsid = "";
+    }
 
     function toggleMicMute(): void {
         if (source?.ready && source?.audio)
@@ -96,11 +123,11 @@ Item {
 
         anchors.top: true
         anchors.right: true
-        margins.top: 40
-        margins.right: 8
+        margins.top: 42
+        margins.right: 12
 
-        implicitWidth: 376
-        implicitHeight: ccCard.height + 36
+        implicitWidth: 344
+        implicitHeight: ccCard.height
 
         mask: Region {
             item: ccCard
@@ -124,34 +151,16 @@ Item {
             }
 
             Rectangle {
-                id: shadowSrc
-                anchors.fill: ccCard
-                radius: ccCard.radius
-                color: "#FF1D1D21"
-                visible: false
-            }
-
-            MultiEffect {
-                source: shadowSrc
-                anchors.fill: shadowSrc
-                shadowEnabled: true
-                shadowBlur: 0.78
-                shadowVerticalOffset: 10
-                shadowHorizontalOffset: 0
-                shadowColor: "#6B000000"
-            }
-
-            Rectangle {
                 id: ccCard
-                x: 18
-                y: 12
+                x: 0
+                y: 0
                 width: 344
                 height: ccCol.implicitHeight + 28
-                radius: 20
+                radius: 18
                 clip: true
-                color: "#EA18181C"
+                color: "#A816161A"
                 border.width: 1
-                border.color: "#42FFFFFF"
+                border.color: "#38FFFFFF"
 
                 // Top specular glass rim
                 Rectangle {
@@ -210,18 +219,28 @@ Item {
                                         }
                                     }
 
-                                    ColumnLayout {
+                                    Item {
                                         Layout.fillWidth: true
                                         Layout.minimumWidth: 0
-                                        spacing: 0
-                                        Text {
-                                            text: "Wi-Fi"
-                                            font.family: "Inter"; font.pixelSize: 12; font.weight: Font.DemiBold; color: "#F5F5F7"
+                                        Layout.preferredHeight: 34
+
+                                        ColumnLayout {
+                                            anchors.fill: parent
+                                            spacing: 0
+                                            Text {
+                                                text: "Wi-Fi"
+                                                font.family: "Inter"; font.pixelSize: 12; font.weight: Font.DemiBold; color: "#F5F5F7"
+                                            }
+                                            Text {
+                                                Layout.fillWidth: true
+                                                text: root.state.wifiEnabled ? (root.state.wifiSsid || "Disconnected") : "Off"
+                                                font.family: "Inter"; font.pixelSize: 11; color: "#8AEBEBF5"; elide: Text.ElideRight
+                                            }
                                         }
-                                        Text {
-                                            Layout.fillWidth: true
-                                            text: root.state.wifiEnabled ? (root.state.wifiSsid || "Disconnected") : "Off"
-                                            font.family: "Inter"; font.pixelSize: 11; color: "#8AEBEBF5"; elide: Text.ElideRight
+
+                                        MouseArea {
+                                            anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                            onClicked: root.openSection("wifi")
                                         }
                                     }
 
@@ -230,7 +249,7 @@ Item {
                                         font.pixelSize: 12; color: "#7AEBEBF5"
                                         MouseArea {
                                             anchors.fill: parent; anchors.margins: -6; cursorShape: Qt.PointingHandCursor
-                                            onClicked: { root.showWifiList = !root.showWifiList; root.showBtList = false; }
+                                            onClicked: root.openSection("wifi")
                                         }
                                     }
                                 }
@@ -250,20 +269,30 @@ Item {
                                         }
                                     }
 
-                                    ColumnLayout {
+                                    Item {
                                         Layout.fillWidth: true
                                         Layout.minimumWidth: 0
-                                        spacing: 0
-                                        Text {
-                                            text: "Bluetooth"
-                                            font.family: "Inter"; font.pixelSize: 12; font.weight: Font.DemiBold; color: "#F5F5F7"
+                                        Layout.preferredHeight: 34
+
+                                        ColumnLayout {
+                                            anchors.fill: parent
+                                            spacing: 0
+                                            Text {
+                                                text: "Bluetooth"
+                                                font.family: "Inter"; font.pixelSize: 12; font.weight: Font.DemiBold; color: "#F5F5F7"
+                                            }
+                                            Text {
+                                                Layout.fillWidth: true
+                                                text: root.state.btEnabled
+                                                    ? ((root.state.btDevices && root.state.btDevices.length > 0) ? root.state.btDevices.length + " devices" : "On")
+                                                    : "Off"
+                                                font.family: "Inter"; font.pixelSize: 11; color: "#8AEBEBF5"; elide: Text.ElideRight
+                                            }
                                         }
-                                        Text {
-                                            Layout.fillWidth: true
-                                            text: root.state.btEnabled
-                                                ? ((root.state.btDevices && root.state.btDevices.length > 0) ? root.state.btDevices.length + " paired" : "On")
-                                                : "Off"
-                                            font.family: "Inter"; font.pixelSize: 11; color: "#8AEBEBF5"; elide: Text.ElideRight
+
+                                        MouseArea {
+                                            anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                            onClicked: root.openSection("bt")
                                         }
                                     }
 
@@ -272,7 +301,7 @@ Item {
                                         font.pixelSize: 12; color: "#7AEBEBF5"
                                         MouseArea {
                                             anchors.fill: parent; anchors.margins: -6; cursorShape: Qt.PointingHandCursor
-                                            onClicked: { root.showBtList = !root.showBtList; root.showWifiList = false; }
+                                            onClicked: root.openSection("bt")
                                         }
                                     }
                                 }
@@ -416,9 +445,12 @@ Item {
                                 visible: !!(root.state.wifiError && root.state.wifiError !== "")
                                 Layout.fillWidth: true
                                 Layout.leftMargin: 6
-                                text: root.state.wifiError || ""
+                                Layout.rightMargin: 6
+                                text: (root.state.wifiError || "").toLowerCase().includes("password") || (root.state.wifiError || "").toLowerCase().includes("secret")
+                                    ? "Password required — enter below"
+                                    : (root.state.wifiError || "")
                                 font.family: "Inter"; font.pixelSize: 10; color: "#FF6961"
-                                elide: Text.ElideRight
+                                wrapMode: Text.WordWrap
                             }
 
                             Timer {
@@ -438,6 +470,21 @@ Item {
                                     Layout.preferredHeight: 28
                                     radius: 8
                                     color: wNetHov.containsMouse ? "#28FFFFFF" : "transparent"
+                                    MouseArea {
+                                        id: wNetHov; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            if (modelData.secured && !modelData.saved && !modelData.active) {
+                                                root.promptWifiSsid = modelData.ssid;
+                                                wifiPwdInput.text = "";
+                                                wifiPwdInput.forceActiveFocus();
+                                            } else {
+                                                root.promptWifiSsid = "";
+                                                root.lastTriedWifiSsid = modelData.ssid;
+                                                root.connectingWifi = modelData.ssid;
+                                                root.controlAction({ op: "connect_wifi", ssid: modelData.ssid });
+                                            }
+                                        }
+                                    }
                                     RowLayout {
                                         anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 6; spacing: 6
                                         Text {
@@ -451,28 +498,33 @@ Item {
                                             text: "󰌾"
                                             font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 11; color: "#8AEBEBF5"
                                         }
-                                        Text { text: modelData.signal + "%"; font.family: "Inter"; font.pixelSize: 11; color: "#8AEBEBF5" }
+                                        Text {
+                                            text: root.connectingWifi === modelData.ssid ? "Connecting..." : (modelData.signal + "%")
+                                            font.family: "Inter"; font.pixelSize: 11
+                                            color: root.connectingWifi === modelData.ssid ? "#FF409CFF" : "#8AEBEBF5"
+                                        }
                                         Rectangle {
-                                            visible: !!modelData.saved && !modelData.active
+                                            visible: !!modelData.secured && !modelData.active
+                                            width: 18; height: 18; radius: 9
+                                            color: keyWifiHov.containsMouse ? "#380A84FF" : "#18FFFFFF"
+                                            Text { anchors.centerIn: parent; text: "󰌋"; font { family: "JetBrainsMono Nerd Font"; pixelSize: 10 } color: "#EBEBF5" }
+                                            MouseArea {
+                                                id: keyWifiHov; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                                onClicked: {
+                                                    root.promptWifiSsid = modelData.ssid;
+                                                    wifiPwdInput.text = "";
+                                                    wifiPwdInput.forceActiveFocus();
+                                                }
+                                            }
+                                        }
+                                        Rectangle {
+                                            visible: !!modelData.saved
                                             width: 18; height: 18; radius: 9
                                             color: fWifiHov.containsMouse ? "#38FF453A" : "#18FFFFFF"
                                             Text { anchors.centerIn: parent; text: "✕"; font.pixelSize: 9; color: "#EBEBF5" }
                                             MouseArea {
                                                 id: fWifiHov; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                                                 onClicked: root.controlAction({ op: "forget_wifi", ssid: modelData.ssid })
-                                            }
-                                        }
-                                    }
-                                    MouseArea {
-                                        id: wNetHov; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                        onClicked: {
-                                            if (modelData.secured && !modelData.saved && !modelData.active) {
-                                                root.promptWifiSsid = modelData.ssid;
-                                                wifiPwdInput.text = "";
-                                                wifiPwdInput.forceActiveFocus();
-                                            } else {
-                                                root.promptWifiSsid = "";
-                                                root.controlAction({ op: "connect_wifi", ssid: modelData.ssid });
                                             }
                                         }
                                     }
@@ -594,6 +646,16 @@ Item {
                                     Layout.preferredHeight: 28
                                     radius: 8
                                     color: bDevHov.containsMouse ? "#28FFFFFF" : "transparent"
+                                    MouseArea {
+                                        id: bDevHov; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            root.connectingBt = modelData.mac;
+                                            if (modelData.paired)
+                                                root.controlAction({ op: "toggle_bt_device", mac: modelData.mac, connected: modelData.connected });
+                                            else
+                                                root.controlAction({ op: "pair_bt", mac: modelData.mac });
+                                        }
+                                    }
                                     RowLayout {
                                         anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 6; spacing: 6
                                         Text {
@@ -602,9 +664,13 @@ Item {
                                             font.family: "Inter"; font.pixelSize: 12; color: "#F5F5F7"; elide: Text.ElideRight
                                         }
                                         Text {
-                                            text: modelData.connected ? "Connected" : (modelData.paired ? "Connect" : "Pair")
+                                            text: root.connectingBt === modelData.mac
+                                                ? (modelData.paired ? (modelData.connected ? "Disconnecting..." : "Connecting...") : "Pairing...")
+                                                : (modelData.connected ? "Connected" : (modelData.paired ? "Connect" : "Pair"))
                                             font.family: "Inter"; font.pixelSize: 11
-                                            color: modelData.connected ? "#FF30D158" : (modelData.paired ? "#8AEBEBF5" : "#FF409CFF")
+                                            color: root.connectingBt === modelData.mac
+                                                ? "#FF409CFF"
+                                                : (modelData.connected ? "#FF30D158" : (modelData.paired ? "#8AEBEBF5" : "#FF409CFF"))
                                         }
                                         Rectangle {
                                             visible: !!modelData.paired
@@ -615,15 +681,6 @@ Item {
                                                 id: fBtHov; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                                                 onClicked: root.controlAction({ op: "forget_bt", mac: modelData.mac })
                                             }
-                                        }
-                                    }
-                                    MouseArea {
-                                        id: bDevHov; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                        onClicked: {
-                                            if (modelData.paired)
-                                                root.controlAction({ op: "toggle_bt_device", mac: modelData.mac, connected: modelData.connected });
-                                            else
-                                                root.controlAction({ op: "pair_bt", mac: modelData.mac });
                                         }
                                     }
                                 }
@@ -779,7 +836,7 @@ Item {
                                     Text { anchors.centerIn: parent; text: "🎧" + (root.showAudioList ? "▾" : "▸"); font.pixelSize: 10; color: "#F5F5F7" }
                                     MouseArea {
                                         id: muteHov; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                        onClicked: root.showAudioList = !root.showAudioList
+                                        onClicked: root.openSection("audio")
                                     }
                                 }
                             }
@@ -900,82 +957,6 @@ Item {
                         }
                     }
 
-                    // Bottom Quick Utilities Row
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 8
-
-                        Rectangle {
-                            Layout.fillWidth: true; Layout.preferredHeight: 32; radius: 10
-                            color: capHov.containsMouse ? "#30FFFFFF" : "#1AFFFFFF"
-                            Text { anchors.centerIn: parent; text: "📸 Capture & OCR"; font.family: "Inter"; font.pixelSize: 11; color: "#F5F5F7" }
-                            MouseArea {
-                                id: capHov; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                onClicked: { root.closeRequested(); root.openCaptureBar(); }
-                            }
-                        }
-
-                        Rectangle {
-                            Layout.fillWidth: true; Layout.preferredHeight: 32; radius: 10
-                            color: root.widgetsVisible ? "#D90A84FF" : (wHov.containsMouse ? "#30FFFFFF" : "#1AFFFFFF")
-                            Text { anchors.centerIn: parent; text: "🧩 Widgets"; font.family: "Inter"; font.pixelSize: 11; color: "#F5F5F7" }
-                            MouseArea {
-                                id: wHov; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                onClicked: root.toggleWidgets()
-                            }
-                        }
-
-                        Rectangle {
-                            Layout.preferredWidth: 40; Layout.preferredHeight: 32; radius: 10
-                            color: root.showWallpapers ? "#D90A84FF" : (wpHov.containsMouse ? "#30FFFFFF" : "#1AFFFFFF")
-                            Text { anchors.centerIn: parent; text: "🖼"; font.pixelSize: 13 }
-                            MouseArea {
-                                id: wpHov; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    root.showWallpapers = !root.showWallpapers;
-                                    if (root.showWallpapers && root.wallpapers.length === 0)
-                                        root.requestWallpapers();
-                                }
-                            }
-                        }
-                    }
-
-                    // Expandable Wallpaper Switcher Strip
-                    Rectangle {
-                        visible: root.showWallpapers
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 68
-                        radius: 13
-                        color: "#18FFFFFF"
-                        border.width: 1
-                        border.color: "#1EFFFFFF"
-                        clip: true
-
-                        ListView {
-                            anchors.fill: parent
-                            anchors.margins: 6
-                            orientation: ListView.Horizontal
-                            spacing: 6
-                            clip: true
-                            model: root.wallpapers
-                            delegate: Rectangle {
-                                required property string modelData
-                                width: 88; height: 56; radius: 8; clip: true
-                                color: "#22FFFFFF"
-                                Image {
-                                    anchors.fill: parent
-                                    source: "file://" + modelData
-                                    sourceSize: Qt.size(176, 112)
-                                    fillMode: Image.PreserveAspectCrop
-                                    asynchronous: true
-                                }
-                                MouseArea {
-                                    anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                                    onClicked: root.controlAction({ op: "set_wallpaper", path: modelData })
-                                }
-                            }
-                        }
-                    }
                 }
             }
         }

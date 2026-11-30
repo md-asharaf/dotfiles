@@ -1363,6 +1363,8 @@ def main() -> int:
             widgets_backend.switch_workspace(int(req.get("id", 1)))
         elif rtype == "wallpaper_list":
             print(json.dumps({"type": "wallpaper_list", "items": widgets_backend.read_wallpapers()}), flush=True)
+        elif rtype == "media_focus":
+            widgets_backend.focus_media_source(str(req.get("identity", "")), str(req.get("title", "")))
     return 0
 
 

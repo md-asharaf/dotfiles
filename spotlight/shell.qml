@@ -456,23 +456,6 @@ ShellRoot {
         onCloseRequested: root.closeClip()
     }
 
-    SwitcherHud {
-        id: switcherHud
-        open: root.switcherOpen
-        windows: root.switcherItems
-        currentIndex: root.switcherIndex
-        targetScreen: root.activeScreen
-        onCurrentIndexChanged: root.switcherIndex = currentIndex
-        onFocusRequested: (address, workspace) => {
-            root.cancelSwitcher();
-            root.sendBackend({ type: "switcher_focus", address: address, workspace: workspace });
-        }
-        onCloseWindowRequested: address => {
-            root.sendBackend({ type: "switcher_close", address: address });
-        }
-        onDismissRequested: root.cancelSwitcher()
-    }
-
     Dock {
         id: macDock
         targetScreen: root.activeScreen
@@ -503,6 +486,7 @@ ShellRoot {
         onOpenControlCenter: root.toggleControl()
         onOpenCaptureBar: root.openCaptureBar()
         onToggleWidgets: root.toggleWidgetsPanel()
+        onFocusMedia: (identity, title) => root.sendBackend({ type: "media_focus", identity: identity, title: title })
     }
 
     ControlCenter {
@@ -511,9 +495,7 @@ ShellRoot {
         targetScreen: root.activeScreen
         state: root.controlState
         widgetsVisible: root.widgetsEnabled
-        wallpapers: root.wallpaperItems
         onRequestRefresh: root.sendBackend({ type: "control_state" })
-        onRequestWallpapers: root.sendBackend({ type: "wallpaper_list" })
         onControlAction: payload => {
             const req = Object.assign({ type: "control_exec" }, payload);
             root.sendBackend(req);
@@ -551,6 +533,7 @@ ShellRoot {
         targetScreen: root.activeScreen
         menuData: root.menuBarData
         controlState: root.controlState
+        widgetsActive: root.widgetsEnabled
         onRequestRefresh: root.sendBackend({ type: "menubar_state" })
         onSwitchWorkspace: wsId => root.sendBackend({ type: "menubar_ws", id: wsId })
         onToggleSpotlight: root.toggle()
@@ -563,6 +546,17 @@ ShellRoot {
             root.ncOpen = !root.ncOpen;
             if (root.ncOpen) root.sendBackend({ type: "notif_list" });
         }
+        onToggleCaptureBar: {
+            root.controlOpen = false;
+            root.ncOpen = false;
+            if (root.captureOpen) root.captureOpen = false;
+            else root.openCaptureBar();
+        }
+        onToggleWidgets: {
+            root.controlOpen = false;
+            root.ncOpen = false;
+            root.toggleWidgetsPanel();
+        }
         onSystemAction: act => root.sendBackend({ type: "control_exec", op: "system_action", action: act })
     }
 
@@ -573,6 +567,7 @@ ShellRoot {
         data: root.widgetsData
         onRequestRefresh: root.sendBackend({ type: "widgets_state" })
         onNoteAction: (op, id, text) => root.sendBackend({ type: "note_mutate", op: op, id: id, text: text })
+        onCloseRequested: root.widgetsEnabled = false
     }
 
     ScreenshotBar {

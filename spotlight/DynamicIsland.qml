@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Wayland
+import Quickshell.Hyprland
 import Quickshell.Services.Mpris
 import Quickshell.Services.Pipewire
 import Quickshell.Services.UPower
@@ -20,14 +21,25 @@ Item {
     signal openControlCenter()
     signal openCaptureBar()
     signal toggleWidgets()
+    signal focusMedia(string identity, string title)
+
+    property MprisPlayer lastPlayingPlayer: null
 
     readonly property MprisPlayer player: {
         const players = Mpris.players.values;
         if (!players || players.length === 0)
             return null;
         for (let i = 0; i < players.length; i++) {
-            if (players[i].playbackState === MprisPlaybackState.Playing)
+            if (players[i].playbackState === MprisPlaybackState.Playing) {
+                lastPlayingPlayer = players[i];
                 return players[i];
+            }
+        }
+        if (lastPlayingPlayer) {
+            for (let i = 0; i < players.length; i++) {
+                if (players[i] === lastPlayingPlayer)
+                    return lastPlayingPlayer;
+            }
         }
         return players[0];
     }
@@ -88,15 +100,6 @@ Item {
         }
     }
 
-    Timer {
-        id: hoverCollapseTimer
-        interval: 350
-        onTriggered: {
-            if (!pillHover.hovered)
-                root.expanded = false;
-        }
-    }
-
     PanelWindow {
         id: islandWin
         screen: root.targetScreen || Quickshell.screens[0]
@@ -106,7 +109,7 @@ Item {
         WlrLayershell.namespace: "island"
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.exclusionMode: ExclusionMode.Ignore
-        WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+        WlrLayershell.keyboardFocus: root.expanded ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
         anchors.top: true
         margins.top: 4
@@ -117,15 +120,29 @@ Item {
             item: pill
         }
 
+        HyprlandFocusGrab {
+            active: root.expanded
+            windows: [islandWin]
+            onCleared: root.expanded = false
+        }
+
         Item {
             anchors.fill: parent
+            focus: true
+
+            Keys.onPressed: event => {
+                if (event.key === Qt.Key_Escape && root.expanded) {
+                    root.expanded = false;
+                    event.accepted = true;
+                }
+            }
 
             Rectangle {
                 id: pill
                 anchors.top: parent.top
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: root.expanded ? 416 : (root.osdActive ? 260 : (root.hasMedia || root.hasTimer ? 280 : 210))
-                height: root.expanded ? 156 : 28
+                height: root.expanded ? 96 : 28
                 radius: root.expanded ? 24 : 14
                 clip: true
                 color: "#D8121216"
@@ -152,17 +169,6 @@ Item {
                     anchors.rightMargin: 16
                     height: 1
                     color: "#22FFFFFF"
-                }
-
-                HoverHandler {
-                    id: pillHover
-                    onHoveredChanged: {
-                        if (hovered) {
-                            hoverCollapseTimer.stop();
-                        } else {
-                            hoverCollapseTimer.restart();
-                        }
-                    }
                 }
 
                 MouseArea {
@@ -331,6 +337,18 @@ Item {
                                 text: root.hasTimer ? "⏱️" : "🎵"
                                 font.pixelSize: 26
                             }
+
+                            MouseArea {
+                                anchors.fill: parent
+                                enabled: root.hasMedia
+                                cursorShape: root.hasMedia ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                onClicked: {
+                                    if (root.player) {
+                                        root.expanded = false;
+                                        root.focusMedia(root.player.identity || "", root.player.trackTitle || "");
+                                    }
+                                }
+                            }
                         }
 
                         ColumnLayout {
@@ -429,63 +447,6 @@ Item {
                     }
 
                     Item { Layout.fillHeight: true }
-
-                    // Quick Action Strip inside Expanded Island
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 8
-
-                        Rectangle {
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: 32
-                            radius: 9
-                            color: ccBtnHov.containsMouse ? "#30FFFFFF" : "#1CFFFFFF"
-                            Row {
-                                anchors.centerIn: parent
-                                spacing: 6
-                                Text { anchors.verticalCenter: parent.verticalCenter; text: "󰕮"; font { family: "JetBrainsMono Nerd Font"; pixelSize: 13 } color: "#F5F5F7" }
-                                Text { anchors.verticalCenter: parent.verticalCenter; text: "Control Center"; font { family: "Inter"; pixelSize: 11; weight: Font.Medium } color: "#F5F5F7" }
-                            }
-                            MouseArea {
-                                id: ccBtnHov; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                onClicked: { root.expanded = false; root.openControlCenter(); }
-                            }
-                        }
-
-                        Rectangle {
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: 32
-                            radius: 9
-                            color: capBtnHov.containsMouse ? "#30FFFFFF" : "#1CFFFFFF"
-                            Row {
-                                anchors.centerIn: parent
-                                spacing: 6
-                                Text { anchors.verticalCenter: parent.verticalCenter; text: "󰄀"; font { family: "JetBrainsMono Nerd Font"; pixelSize: 13 } color: "#F5F5F7" }
-                                Text { anchors.verticalCenter: parent.verticalCenter; text: "Capture & OCR"; font { family: "Inter"; pixelSize: 11; weight: Font.Medium } color: "#F5F5F7" }
-                            }
-                            MouseArea {
-                                id: capBtnHov; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                onClicked: { root.expanded = false; root.openCaptureBar(); }
-                            }
-                        }
-
-                        Rectangle {
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: 32
-                            radius: 9
-                            color: root.widgetsVisible ? "#D90A84FF" : (widBtnHov.containsMouse ? "#30FFFFFF" : "#1CFFFFFF")
-                            Row {
-                                anchors.centerIn: parent
-                                spacing: 6
-                                Text { anchors.verticalCenter: parent.verticalCenter; text: "󰕬"; font { family: "JetBrainsMono Nerd Font"; pixelSize: 13 } color: "#F5F5F7" }
-                                Text { anchors.verticalCenter: parent.verticalCenter; text: "Widgets"; font { family: "Inter"; pixelSize: 11; weight: Font.Medium } color: "#F5F5F7" }
-                            }
-                            MouseArea {
-                                id: widBtnHov; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                onClicked: root.toggleWidgets()
-                            }
-                        }
-                    }
                 }
             }
         }

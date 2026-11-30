@@ -726,6 +726,26 @@ def _resolve_app_icon(cls: str, class_to_app: dict[str, Any] | None) -> str:
     return cls.lower()
 
 
+def _resolve_app_name(cls: str, title: str, class_to_app: dict[str, Any] | None) -> str:
+    """Resolve a Hyprland window class to a clean human-readable app name."""
+    if not cls:
+        return "Finder"
+    if cls in _APP_NAME_MAP:
+        return _APP_NAME_MAP[cls]
+    if class_to_app:
+        entry = class_to_app.get(cls.lower()) or class_to_app.get(cls)
+        if isinstance(entry, dict):
+            name = str(entry.get("name") or "").strip()
+            if name:
+                return name
+    low = cls.lower()
+    if low.startswith(("chrome-", "crx_")):
+        if title:
+            return title.split(" - ")[-1].strip()[:24] or "Web App"
+        return "Web App"
+    return cls.split(".")[-1].replace("-", " ").title()
+
+
 def read_menubar_state(class_to_app: dict[str, Any] | None = None) -> dict[str, Any]:
     """Return active app name, workspaces with open app icons, and battery."""
     app_name = "Finder"
@@ -734,8 +754,9 @@ def read_menubar_state(class_to_app: dict[str, Any] | None = None) -> dict[str, 
         try:
             aw = json.loads(aw_out)
             cls = str(aw.get("class") or "").strip()
+            title = str(aw.get("title") or "").strip()
             if cls:
-                app_name = _APP_NAME_MAP.get(cls, cls.split(".")[-1].replace("-", " ").title())
+                app_name = _resolve_app_name(cls, title, class_to_app)
         except Exception:
             pass
 
@@ -804,6 +825,39 @@ def read_wallpapers() -> list[str]:
                     seen.add(sp)
                     paths.append(sp)
     return paths
+
+
+def focus_media_source(identity: str, title: str = "") -> None:
+    """Focus the Hyprland window matching the active MPRIS player (Spotify, Zen, Chrome, etc.)."""
+    ident = identity.strip().lower()
+    t_low = title.strip().lower()
+    _, cl_out = _run_cmd(["hyprctl", "-j", "clients"], 0.35)
+    if not cl_out.strip():
+        return
+    try:
+        clients = json.loads(cl_out)
+    except Exception:
+        return
+
+    best_addr = ""
+    for c in clients:
+        cls = str(c.get("class") or "").lower()
+        ctitle = str(c.get("title") or "").lower()
+        if t_low and len(t_low) >= 4 and t_low in ctitle:
+            best_addr = str(c.get("address") or "")
+            break
+        if ident and (ident in cls or ident in ctitle):
+            best_addr = str(c.get("address") or "")
+            break
+        if ("zen" in ident or "mozilla" in ident or "firefox" in ident) and "zen" in cls:
+            best_addr = str(c.get("address") or "")
+            break
+        if ("chrom" in ident or "youtube" in ident) and ("chrom" in cls or "youtube" in ctitle):
+            best_addr = str(c.get("address") or "")
+            break
+
+    if best_addr:
+        _run_cmd(["hyprctl", "dispatch", f'hl.dsp.focus({{ window = "address:{best_addr}" }})'], 0.35)
 
 
 def switch_workspace(ws_id: int) -> None:

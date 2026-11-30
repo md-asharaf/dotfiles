@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Wayland
+import Quickshell.Hyprland
 
 Item {
     id: root
@@ -12,6 +13,7 @@ Item {
 
     signal requestRefresh()
     signal noteAction(string op, string id, string text)
+    signal closeRequested()
 
     readonly property var weather: data.weather || ({})
     readonly property var clocks: data.clocks || []
@@ -40,12 +42,12 @@ Item {
         WlrLayershell.namespace: "widgets"
         WlrLayershell.layer: WlrLayer.Top
         WlrLayershell.exclusionMode: ExclusionMode.Ignore
-        WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
+        WlrLayershell.keyboardFocus: root.enabled ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
         anchors.top: true
         anchors.right: true
-        margins.top: 46
-        margins.right: 26
+        margins.top: 42
+        margins.right: 12
 
         implicitWidth: 304
         implicitHeight: cardsCol.implicitHeight + 8
@@ -54,8 +56,24 @@ Item {
             item: cardsCol
         }
 
-        ColumnLayout {
-            id: cardsCol
+        HyprlandFocusGrab {
+            active: root.enabled
+            windows: [deskWin]
+            onCleared: root.closeRequested()
+        }
+
+        Item {
+            anchors.fill: parent
+            focus: true
+            Keys.onPressed: event => {
+                if (event.key === Qt.Key_Escape && root.enabled) {
+                    root.closeRequested();
+                    event.accepted = true;
+                }
+            }
+
+            ColumnLayout {
+                id: cardsCol
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.right: parent.right
@@ -367,6 +385,7 @@ Item {
                     }
                 }
             }
+        }
         }
     }
 }

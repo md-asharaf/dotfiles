@@ -19,7 +19,11 @@ PanelWindow {
     signal toggleSpotlight()
     signal toggleControlCenter()
     signal toggleNotifCenter()
+    signal toggleCaptureBar()
+    signal toggleWidgets()
     signal systemAction(string act)
+
+    property bool widgetsActive: false
 
     property bool appleMenuOpen: false
     property var  activeTrayMenu: null
@@ -137,6 +141,8 @@ PanelWindow {
                 text: root.appName
                 color: "#ffffff"
                 font { family: "Inter"; pixelSize: 13; weight: Font.Bold }
+                Layout.maximumWidth: 165
+                elide: Text.ElideRight
             }
 
             // Subtle separator
@@ -345,6 +351,50 @@ PanelWindow {
                     anchors.fill: parent
                     cursorShape: Qt.PointingHandCursor
                     onClicked: root.toggleControlCenter()
+                }
+            }
+
+            // System Health / Widgets icon
+            Rectangle {
+                width: 24
+                height: 20
+                radius: 5
+                color: root.widgetsActive ? Qt.rgba(0.04, 0.52, 1.0, 0.35) : (widBarHov.hovered ? Qt.rgba(1, 1, 1, 0.14) : "transparent")
+
+                Text {
+                    anchors.centerIn: parent
+                    text: "󰍛"
+                    color: root.widgetsActive ? "#409CFF" : "#ffffff"
+                    font { family: "JetBrainsMono Nerd Font"; pixelSize: 14 }
+                }
+
+                HoverHandler { id: widBarHov }
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.toggleWidgets()
+                }
+            }
+
+            // Capture & Screen Record icon
+            Rectangle {
+                width: 24
+                height: 20
+                radius: 5
+                color: capBarHov.hovered ? Qt.rgba(1, 1, 1, 0.14) : "transparent"
+
+                Text {
+                    anchors.centerIn: parent
+                    text: "󰄀"
+                    color: "#ffffff"
+                    font { family: "JetBrainsMono Nerd Font"; pixelSize: 14 }
+                }
+
+                HoverHandler { id: capBarHov }
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.toggleCaptureBar()
                 }
             }
 
