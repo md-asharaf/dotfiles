@@ -41,11 +41,31 @@ Item {
     }
 
     property MprisPlayer lastPlayingPlayer: null
+    property MprisPlayer latestPlayer: null
+
+    Repeater {
+        model: Mpris.players
+
+        delegate: Item {
+            required property var modelData
+
+            Connections {
+                target: modelData
+
+                function onPlaybackStateChanged(): void {
+                    if (modelData.playbackState === MprisPlaybackState.Playing)
+                        root.latestPlayer = modelData;
+                }
+            }
+        }
+    }
 
     readonly property MprisPlayer playingPlayer: {
         const players = Mpris.players.values;
         if (!players)
             return null;
+        if (latestPlayer && latestPlayer.playbackState === MprisPlaybackState.Playing && players.some(p => p === latestPlayer))
+            return latestPlayer;
         for (let i = 0; i < players.length; i++) {
             if (players[i].playbackState === MprisPlaybackState.Playing)
                 return players[i];
