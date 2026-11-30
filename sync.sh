@@ -57,6 +57,9 @@ RSYNC_OPTS+=(--exclude=".cache/")
 RSYNC_OPTS+=(--exclude="undo/")
 RSYNC_OPTS+=(--exclude="swap/")
 RSYNC_OPTS+=(--exclude=".DS_Store")
+RSYNC_OPTS+=(--exclude="__pycache__/")
+RSYNC_OPTS+=(--exclude="*.pyc")
+RSYNC_OPTS+=(--exclude="notes.json")
 
 if [ "$CLEAN" = true ]; then
     RSYNC_OPTS+=(--delete)
@@ -73,6 +76,9 @@ MAPPINGS=(
     "~/.config/hypr|hypr|dir"
     "~/.config/nvim|nvim|dir"
     "~/.config/quickshell/caelestia|quickshell/caelestia|dir"
+    "~/.config/spotlight|spotlight|dir"
+    "~/.config/systemd/user/spotlight.service|systemd/user/spotlight.service|file"
+    "~/.local/bin/desktop-focus-launch|local/bin/desktop-focus-launch|file"
     "~/.config/warp-terminal|warp-terminal|dir"
     "~/.config/zed|zed|dir"
     "~/.zshrc|zsh/.zshrc|file"

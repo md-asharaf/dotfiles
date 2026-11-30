@@ -16,13 +16,12 @@
   },
   "security.workspace.trust.untrustedFiles": "newWindow",
   "[jsonc]": {
-    "editor.defaultFormatter": "esbenp.prettier-vscode"
+    "editor.defaultFormatter": "vscode.json-language-features"
   },
   "editor.unicodeHighlight.invisibleCharacters": false,
   "editor.unicodeHighlight.ambiguousCharacters": true,
   "editor.wordWrap": "on",
   "javascript.updateImportsOnFileMove.enabled": "always",
-  "prettier.tabWidth": 4,
   "files.associations": {
     "*.css": "tailwindcss",
     ".env*": "dotenv",
@@ -34,19 +33,19 @@
   "scm.inputFontSize": 14,
   "typescript.updateImportsOnFileMove.enabled": "always",
   "workbench.editor.showTabs": "single",
-  "editor.fontWeight": "300",
-  "editor.fontFamily": "JetBrainsMono Nerd Font Mono",
-  "editor.fontSize": 14,
+  "editor.fontWeight": "400",
+  "editor.fontFamily": "'VictorMono Nerd Font','JetBrainsMono Nerd Font Mono'",
+  "editor.fontSize": 15,
   "editor.fontLigatures": true,
   "emmet.includeLanguages": {
     "django-html": "html"
   },
   "terminal.integrated.fontWeight": "normal",
   "terminal.integrated.cursorStyle": "underline",
-  "terminal.integrated.fontFamily": "'JetBrainsMono Nerd Font Mono'",
+  "terminal.integrated.fontFamily": "'VictorMono Nerd Font','JetBrainsMono Nerd Font Mono'",
   "terminal.integrated.fontLigatures.enabled": true,
   "terminal.integrated.fontSize": 13,
-  "editor.defaultFormatter": "google.antigravity",
+  "editor.defaultFormatter": "google.google-antigravity",
   "explorer.confirmPasteNative": false,
   "files.autoSave": "onFocusChange",
   "extensions.ignoreRecommendations": true,
@@ -121,7 +120,7 @@
   "[typescriptreact]": {
     "editor.defaultFormatter": "vscode.typescript-language-features"
   },
-  "diffEditor.ignoreTrimWhitespace": false,
+  "diffEditor.ignoreTrimWhitespace": true,
   "extensions.experimental.affinity": {
     "asvetliakov.vscode-neovim": 1
   },
@@ -151,7 +150,7 @@
     "editor.defaultFormatter": "golang.go"
   },
   "[dockerfile]": {
-    "editor.defaultFormatter": "google.antigravity"
+    "editor.defaultFormatter": "google.google-antigravity"
   },
   "editor.accessibilitySupport": "off",
   "chat.editing.confirmEditRequestRemoval": false,
@@ -161,7 +160,24 @@
   "[json]": {
     "editor.defaultFormatter": "vscode.json-language-features"
   },
-  "window.zoomLevel": 0.65,
   "python.languageServer": "Default",
-  "workbench.colorTheme": "Monokai Pro"
+  "workbench.colorTheme": "Min Dark",
+  "redhat.telemetry.enabled": true,
+  "[java]": {
+    "editor.defaultFormatter": "redhat.java"
+  },
+  "gitlens.graph.details.location": "auto",
+  "files.saveConflictResolution": "overwriteFileOnDisk",
+  "window.confirmSaveUntitledWorkspace": false,
+  "[php]": {
+    "editor.defaultFormatter": "laravel.vscode-laravel"
+  },
+  "antigravity.enableInlineDiff": false,
+  "diffEditor.maxComputationTime": 0,
+  "window.zoomLevel": 1,
+  "workbench.preferredDarkColorTheme": "Min Dark",
+  "workbench.preferredHighContrastColorTheme": "Min Dark",
+  "workbench.preferredHighContrastLightColorTheme": "Min Dark",
+  "workbench.preferredLightColorTheme": "Min Light",
+  "editor.largeFileOptimizations": false
 }

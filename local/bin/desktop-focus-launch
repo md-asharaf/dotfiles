@@ -1,0 +1,702 @@
+#!/usr/bin/env python3
+"""Smart single-instance launcher and Hyprland window focus/toggle utility.
+
+Given a .desktop ID/path (or --exec/--class), this script:
+1. Maps scratchpad apps from ~/.config/caelestia/cli.json and toggles them.
+2. Focuses an already-open Hyprland window matching the desktop entry instead
+   of spawning a second instance (unless explicit URL/file arguments are passed).
+3. Launches the original command cleanly if no matching window is open.
+"""
+
+from __future__ import annotations
+
+import configparser
+import fcntl
+import glob
+import json
+import os
+import re
+import shlex
+import shutil
+import socket
+import subprocess
+import sys
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+HOME = Path.home()
+XDG_CONFIG_HOME = Path(os.environ.get("XDG_CONFIG_HOME", HOME / ".config"))
+XDG_DATA_HOME = Path(os.environ.get("XDG_DATA_HOME", HOME / ".local/share"))
+XDG_RUNTIME_DIR = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"))
+CLI_CONFIG_PATH = XDG_CONFIG_HOME / "caelestia" / "cli.json"
+LOCK_DIR = XDG_RUNTIME_DIR / "focus-launch"
+
+APP_DIRS = [
+    XDG_DATA_HOME / "applications",
+    Path("/usr/local/share/applications"),
+    Path("/usr/share/applications"),
+]
+
+GENERIC_BINARIES = {
+    "sh",
+    "bash",
+    "zsh",
+    "fish",
+    "env",
+    "python",
+    "python3",
+    "java",
+    "node",
+    "electron",
+    "flatpak",
+    "gtk-launch",
+    "gio",
+    "xdg-open",
+}
+
+SHARED_BROWSER_BINS = {
+    "google-chrome",
+    "google-chrome-stable",
+    "chrome",
+    "chromium",
+    "chromium-browser",
+    "brave",
+    "microsoft-edge",
+}
+
+FIELD_CODES = {"%f", "%F", "%u", "%U", "%d", "%D", "%n", "%N", "%i", "%c", "%k", "%v", "%m"}
+
+CLASS_ALIASES: dict[str, set[str]] = {
+    "albert": {"albert"},
+    "antigravity-ide": {"antigravity-ide"},
+    "chrome-agimnkijcaahngcdmfeangaknmldooml-default": {
+        "crx_agimnkijcaahngcdmfeangaknmldooml",
+        "chrome-agimnkijcaahngcdmfeangaknmldooml-default",
+    },
+    "com.mitchellh.ghostty": {"com.mitchellh.ghostty", "ghostty"},
+    "com.saivert.pwvucontrol": {"com.saivert.pwvucontrol", "pwvucontrol"},
+    "dev.zed.zed": {"dev.zed.zed", "zed", "zeditor"},
+    "google-chrome": {"google-chrome", "google-chrome-stable"},
+    "io.missioncenter.missioncenter": {"io.missioncenter.missioncenter", "missioncenter"},
+    "onlyoffice-desktopeditors": {"onlyoffice", "onlyoffice desktop editors", "desktopeditors"},
+    "org.gnome.nautilus": {"org.gnome.nautilus", "nautilus"},
+    "org.pulseaudio.pavucontrol": {"org.pulseaudio.pavucontrol", "pavucontrol"},
+    "org.telegram.desktop": {"org.telegram.desktop", "telegramdesktop", "telegram-desktop"},
+    "postman": {"postman"},
+    "spotify": {"spotify"},
+    "termius": {"termius"},
+    "vesktop": {"vesktop", "discord"},
+    "whatsapp-linux-desktop": {"whatsapp desktop", "whatsapp-linux-desktop", "whatsapp"},
+    "zen": {"zen", "zen-browser", "zen-beta", "zen-bin"},
+}
+
+SCRATCHPAD_DESKTOP_HINTS: dict[str, set[str]] = {
+    "scratch-terminal": {"com.mitchellh.ghostty"},
+    "scratch-chrome": {"google-chrome", "com.google.chrome"},
+    "scratch-discord": {"vesktop", "discord"},
+    "scratch-whatsapp": {"whatsapp-linux-desktop"},
+    "scratch-telegram": {"org.telegram.desktop", "telegram-desktop"},
+    "scratch-spotify": {"spotify"},
+}
+
+
+@dataclass
+class DesktopApp:
+    desktop_id: str
+    path: Path | None
+    name: str
+    wm_class: str
+    raw_exec: str
+    is_terminal: bool
+    working_dir: str
+
+
+class HyprClient:
+    def __init__(self) -> None:
+        self.socket_path = self._find_socket()
+        self._is_lua: bool | None = None
+
+    @staticmethod
+    def _find_socket() -> Path | None:
+        sig = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE")
+        if sig:
+            cand = XDG_RUNTIME_DIR / "hypr" / sig / ".socket.sock"
+            if cand.exists():
+                return cand
+        sockets = sorted(
+            glob.glob(str(XDG_RUNTIME_DIR / "hypr" / "*" / ".socket.sock")),
+            key=lambda p: os.path.getmtime(p),
+            reverse=True,
+        )
+        return Path(sockets[0]) if sockets else None
+
+    def query(self, msg: str, is_json: bool = True) -> Any:
+        if not self.socket_path:
+            return [] if is_json else ""
+        wire = f"j/{msg}" if is_json else msg
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+            sock.connect(str(self.socket_path))
+            sock.sendall(wire.encode())
+            chunks: list[bytes] = []
+            while True:
+                chunk = sock.recv(8192)
+                if not chunk:
+                    break
+                chunks.append(chunk)
+        resp = b"".join(chunks).decode(errors="replace")
+        return json.loads(resp) if is_json else resp
+
+    def is_lua(self) -> bool:
+        if self._is_lua is not None:
+            return self._is_lua
+        try:
+            status = self.query("status", is_json=True)
+            self._is_lua = isinstance(status, dict) and status.get("configProvider") == "lua"
+        except Exception:
+            self._is_lua = False
+        return self._is_lua
+
+    def dispatch_lua_or_classic(self, lua_expr: str, classic_cmd: str) -> str:
+        cmd = lua_expr if self.is_lua() else classic_cmd
+        return self.query(f"dispatch {cmd}", is_json=False)
+
+    def focus_window(self, address: str) -> None:
+        self.dispatch_lua_or_classic(
+            f'hl.dsp.focus({{ window = "address:{address}" }})',
+            f"focuswindow address:{address}",
+        )
+
+    def focus_workspace(self, workspace: str) -> None:
+        esc = workspace.replace("\\", "\\\\").replace('"', '\\"')
+        self.dispatch_lua_or_classic(
+            f'hl.dsp.focus({{ workspace = "{esc}" }})',
+            f"workspace {workspace}",
+        )
+
+    def toggle_special(self, name: str) -> None:
+        esc = name.replace("\\", "\\\\").replace('"', '\\"')
+        self.dispatch_lua_or_classic(
+            f'hl.dsp.workspace.toggle_special("{esc}")',
+            f"togglespecialworkspace {name}",
+        )
+
+    def move_window_silent(self, address: str, workspace: str) -> None:
+        esc = workspace.replace("\\", "\\\\").replace('"', '\\"')
+        self.dispatch_lua_or_classic(
+            f'hl.dsp.window.move({{ window = "address:{address}", workspace = "{esc}", follow = false }})',
+            f"movetoworkspacesilent {workspace},address:{address}",
+        )
+
+    def exec_on_workspace(self, argv: list[str], workspace: str) -> bool:
+        cmd_str = shlex.join(argv)
+        esc_cmd = cmd_str.replace("\\", "\\\\").replace('"', '\\"')
+        esc_ws = workspace.replace("\\", "\\\\").replace('"', '\\"')
+        if self.is_lua():
+            resp = self.query(
+                f'dispatch hl.dsp.exec_cmd("{esc_cmd}", {{ workspace = "{esc_ws}" }})',
+                is_json=False,
+            )
+            return resp.strip() == "ok"
+        resp = self.query(f"dispatch exec [workspace {workspace}] {cmd_str}", is_json=False)
+        return resp.strip() == "ok"
+
+
+def parse_desktop_file(path: Path) -> DesktopApp:
+    cp = configparser.ConfigParser(interpolation=None, strict=False)
+    cp.read(path, encoding="utf-8")
+    entry = cp["Desktop Entry"]
+    raw_exec = entry.get("X-Original-Exec", "").strip() or entry.get("Exec", "").strip()
+    orig_term = entry.get("X-Original-Terminal", "").strip().lower()
+    is_term = (orig_term == "true") if orig_term else entry.getboolean("Terminal", False)
+    return DesktopApp(
+        desktop_id=path.stem,
+        path=path,
+        name=entry.get("Name", "").strip(),
+        wm_class=entry.get("StartupWMClass", "").strip(),
+        raw_exec=raw_exec,
+        is_terminal=is_term,
+        working_dir=entry.get("Path", "").strip(),
+    )
+
+
+def resolve_desktop_app(target: str) -> DesktopApp | None:
+    cand_path = Path(os.path.expanduser(target))
+    if cand_path.is_file():
+        return parse_desktop_file(cand_path)
+
+    filename = target if target.endswith(".desktop") else f"{target}.desktop"
+    for d in APP_DIRS:
+        p = d / filename
+        if p.is_file():
+            return parse_desktop_file(p)
+    return None
+
+
+def build_exec_argv(raw_exec: str, extra_args: list[str]) -> list[str]:
+    if not raw_exec:
+        return []
+    tokens = shlex.split(raw_exec)
+    argv: list[str] = []
+    inserted_extra = False
+    for tok in tokens:
+        if tok in {"%f", "%u"}:
+            if extra_args and not inserted_extra:
+                argv.append(extra_args[0])
+                inserted_extra = True
+            elif argv and argv[-1] == "--":
+                argv.pop()
+            continue
+        if tok in {"%F", "%U"}:
+            if extra_args and not inserted_extra:
+                argv.extend(extra_args)
+                inserted_extra = True
+            elif argv and argv[-1] == "--":
+                argv.pop()
+            continue
+        if tok in FIELD_CODES:
+            continue
+        cleaned = tok
+        had_url_or_file = False
+        for code in FIELD_CODES:
+            if code in cleaned:
+                if code in {"%f", "%u", "%F", "%U"}:
+                    had_url_or_file = True
+                repl = extra_args[0] if (extra_args and code in {"%f", "%u", "%F", "%U"}) else ""
+                if extra_args and code in {"%f", "%u", "%F", "%U"}:
+                    inserted_extra = True
+                cleaned = cleaned.replace(code, repl)
+        if had_url_or_file and not extra_args and cleaned.endswith("="):
+            continue
+        if cleaned:
+            argv.append(cleaned)
+    if extra_args and not inserted_extra:
+        argv.extend(extra_args)
+    return argv
+
+
+def extract_exec_binary(argv: list[str]) -> tuple[str, str]:
+    """Return (resolved_exe_path_or_empty, basename_lower)."""
+    idx = 0
+    if idx < len(argv) and os.path.basename(argv[idx]) == "env":
+        idx += 1
+        while idx < len(argv) and ("=" in argv[idx] or argv[idx].startswith("-")):
+            idx += 1
+    if idx >= len(argv):
+        return "", ""
+    bin_tok = argv[idx]
+    resolved = shutil.which(bin_tok) or (bin_tok if os.path.isabs(bin_tok) else "")
+    real = os.path.realpath(resolved) if resolved and os.path.exists(resolved) else ""
+    return real, os.path.basename(bin_tok).lower()
+
+
+def extract_app_id_flag(argv: list[str]) -> str | None:
+    for tok in argv:
+        if tok.startswith("--app-id="):
+            return tok.split("=", 1)[1]
+    return None
+
+
+def sanitize_term_class(desktop_id: str) -> str:
+    cleaned = re.sub(r"[^A-Za-z0-9_]", "_", desktop_id).strip("_") or "app"
+    if cleaned[0].isdigit():
+        cleaned = f"a{cleaned}"
+    return f"app.term.{cleaned}"
+
+
+def load_scratchpads() -> list[tuple[str, dict[str, Any]]]:
+    if not CLI_CONFIG_PATH.is_file():
+        return []
+    try:
+        data = json.loads(CLI_CONFIG_PATH.read_text(encoding="utf-8"))
+        toggles = data.get("toggles", {})
+    except Exception:
+        return []
+    result: list[tuple[str, dict[str, Any]]] = []
+    for sp_name, apps in toggles.items():
+        if not isinstance(apps, dict):
+            continue
+        for _, cfg in apps.items():
+            if isinstance(cfg, dict) and cfg.get("enable", False):
+                result.append((sp_name, cfg))
+    return result
+
+
+def match_rule(client: dict[str, Any], rule: dict[str, Any]) -> bool:
+    for key, expected in rule.items():
+        actual = client.get(key)
+        if actual is None and "_" not in key:
+            camel_to_val = client.get(re.sub(r"([A-Z])", lambda m: "_" + m.group(1).lower(), key))
+            actual = camel_to_val
+        if isinstance(expected, dict):
+            if not isinstance(actual, dict) or not match_rule(actual, expected):
+                return False
+        elif isinstance(expected, str):
+            if actual is None or expected not in str(actual):
+                return False
+        elif actual != expected:
+            return False
+    return True
+
+
+def find_scratchpad_for_app(
+    app: DesktopApp, exec_base: str, class_keys: set[str], scratchpads: list[tuple[str, dict[str, Any]]]
+) -> tuple[str, dict[str, Any]] | None:
+    did_low = app.desktop_id.lower()
+    for sp_name, cfg in scratchpads:
+        hints = SCRATCHPAD_DESKTOP_HINTS.get(sp_name, set())
+        if did_low in hints:
+            return sp_name, cfg
+
+        # Check command match (skip if this is a Chrome PWA with --app-id)
+        if "--app-id=" not in app.raw_exec:
+            cmd = cfg.get("command") or []
+            if cmd and os.path.basename(cmd[0]).lower() == exec_base and exec_base:
+                return sp_name, cfg
+
+        for rule in cfg.get("match") or []:
+            cls = str(rule.get("class", "")).strip().lower()
+            if cls and cls in class_keys:
+                return sp_name, cfg
+    return None
+
+
+def build_candidate_classes(app: DesktopApp, exec_base: str) -> set[str]:
+    did_low = app.desktop_id.lower()
+    if app.is_terminal:
+        return {sanitize_term_class(app.desktop_id).lower()}
+
+    keys: set[str] = set()
+    if did_low in CLASS_ALIASES:
+        keys.update(CLASS_ALIASES[did_low])
+    if app.wm_class:
+        keys.add(app.wm_class.lower())
+    if did_low:
+        keys.add(did_low)
+        parts = did_low.split(".")
+        if len(parts) >= 3 and parts[-1] not in {"desktop", "app", "default"}:
+            keys.add(parts[-1])
+
+    is_pwa = did_low.startswith("chrome-") or "--app-id=" in app.raw_exec
+    if not is_pwa and exec_base and exec_base not in GENERIC_BINARIES and exec_base not in SHARED_BROWSER_BINS:
+        keys.add(exec_base)
+
+    return {k for k in keys if k}
+
+
+def proc_cmdline_contains(pid: int, target_exe: str, app_id_flag: str | None, is_shared_browser: bool) -> bool:
+    if not pid or pid <= 0:
+        return False
+    try:
+        exe_real = os.path.realpath(f"/proc/{pid}/exe")
+    except Exception:
+        exe_real = ""
+    try:
+        raw = Path(f"/proc/{pid}/cmdline").read_bytes()
+        cmd_parts = [p.decode(errors="replace") for p in raw.split(b"\x00") if p]
+    except Exception:
+        cmd_parts = []
+
+    if is_shared_browser:
+        has_app_id = any(p.startswith("--app-id=") for p in cmd_parts)
+        if app_id_flag:
+            return f"--app-id={app_id_flag}" in cmd_parts
+        if has_app_id:
+            return False
+
+    if target_exe and exe_real and target_exe == exe_real:
+        return True
+    if target_exe and any(os.path.realpath(p) == target_exe for p in cmd_parts[:2] if p.startswith("/")):
+        return True
+    return False
+
+
+def proc_has_descendant_cmd(root_pid: int, exec_base: str) -> bool:
+    if not root_pid or root_pid <= 0 or not exec_base:
+        return False
+    try:
+        children_map: dict[int, list[int]] = {}
+        for entry in os.scandir("/proc"):
+            if not entry.name.isdigit():
+                continue
+            try:
+                stat_txt = Path(f"/proc/{entry.name}/stat").read_text(errors="replace")
+                rparen = stat_txt.rfind(")")
+                if rparen == -1:
+                    continue
+                ppid = int(stat_txt[rparen + 2 :].split()[1])
+                children_map.setdefault(ppid, []).append(int(entry.name))
+            except Exception:
+                continue
+        queue = list(children_map.get(root_pid, []))
+        visited: set[int] = set()
+        while queue:
+            pid = queue.pop(0)
+            if pid in visited:
+                continue
+            visited.add(pid)
+            try:
+                comm = Path(f"/proc/{pid}/comm").read_text(errors="replace").strip().lower()
+                if comm == exec_base:
+                    return True
+            except Exception:
+                pass
+            queue.extend(children_map.get(pid, []))
+    except Exception:
+        pass
+    return False
+
+
+def find_matching_clients(
+    clients: list[dict[str, Any]],
+    app: DesktopApp,
+    class_keys: set[str],
+    exec_real: str,
+    exec_base: str,
+    app_id_flag: str | None,
+) -> list[dict[str, Any]]:
+    mapped = [c for c in clients if c.get("mapped", True)]
+    is_shared_browser = exec_base in SHARED_BROWSER_BINS
+    is_pwa = app.desktop_id.lower().startswith("chrome-") or bool(app_id_flag)
+
+    exact_matches: list[dict[str, Any]] = []
+    for c in mapped:
+        cls = str(c.get("class", "")).strip().lower()
+        init_cls = str(c.get("initialClass", "")).strip().lower()
+        if cls in class_keys or init_cls in class_keys:
+            exact_matches.append(c)
+
+    if exact_matches:
+        exact_matches.sort(key=lambda c: c.get("focusHistoryID", 999999))
+        return exact_matches
+
+    if app.is_terminal:
+        term_matches: list[dict[str, Any]] = []
+        for c in mapped:
+            ws_name = str((c.get("workspace") or {}).get("name", ""))
+            if ws_name.startswith("special:scratch-"):
+                continue
+            if proc_has_descendant_cmd(int(c.get("pid", 0)), exec_base):
+                term_matches.append(c)
+        term_matches.sort(key=lambda c: c.get("focusHistoryID", 999999))
+        return term_matches
+
+    if exec_real and os.path.basename(exec_real).lower() not in GENERIC_BINARIES:
+        pid_matches: list[dict[str, Any]] = []
+        for c in mapped:
+            if is_pwa and not app_id_flag:
+                continue
+            if proc_cmdline_contains(int(c.get("pid", 0)), exec_real, app_id_flag, is_shared_browser):
+                pid_matches.append(c)
+        if pid_matches:
+            pid_matches.sort(key=lambda c: c.get("focusHistoryID", 999999))
+            return pid_matches
+
+    return []
+
+
+def get_active_special(monitors: list[dict[str, Any]]) -> str:
+    focused = next((m for m in monitors if m.get("focused")), monitors[0] if monitors else None)
+    if not focused:
+        return ""
+    return str((focused.get("specialWorkspace") or {}).get("name", "") or "")
+
+
+def close_active_special_if_needed(hypr: HyprClient, active_special: str, target_ws: str = "") -> None:
+    if active_special.startswith("special:") and active_special != target_ws:
+        hypr.toggle_special(active_special.split(":", 1)[1])
+
+
+def is_recently_launched(key: str, window_secs: float = 2.5) -> bool:
+    LOCK_DIR.mkdir(parents=True, exist_ok=True)
+    safe = re.sub(r"[^A-Za-z0-9_.-]", "_", key) or "app"
+    lock_path = LOCK_DIR / f"{safe}.lock"
+    now = time.time()
+    with open(lock_path, "a+", encoding="utf-8") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        fh.seek(0)
+        content = fh.read().strip()
+        try:
+            last_ts = float(content) if content else 0.0
+        except ValueError:
+            last_ts = 0.0
+        if now - last_ts < window_secs:
+            return True
+        fh.seek(0)
+        fh.truncate()
+        fh.write(f"{now:.3f}")
+        fh.flush()
+    return False
+
+
+def spawn_app(app: DesktopApp, argv: list[str], hypr: HyprClient | None = None, scratch_ws: str = "") -> None:
+    if not argv:
+        return
+    if app.is_terminal:
+        term_class = sanitize_term_class(app.desktop_id)
+        launch_argv = ["ghostty", "--gtk-single-instance=false", f"--class={term_class}", "-e", *argv]
+    else:
+        launch_argv = argv
+
+    cwd = app.working_dir if (app.working_dir and os.path.isdir(app.working_dir)) else str(HOME)
+    if scratch_ws and hypr is not None:
+        if hypr.exec_on_workspace(launch_argv, f"special:{scratch_ws}"):
+            return
+
+    if shutil.which("systemd-run"):
+        launch_argv = ["systemd-run", "--user", "--scope", "--slice=app.slice", "--quiet", "--", *launch_argv]
+
+    subprocess.Popen(
+        launch_argv,
+        cwd=cwd,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+
+
+def handle_albert() -> None:
+    toggle = HOME / ".config/spotlight/spotlight-toggle"
+    if toggle.is_file():
+        subprocess.Popen(
+            [str(toggle)],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+
+
+def main() -> int:
+    args = sys.argv[1:]
+    if not args:
+        return 1
+
+    explicit_class = ""
+    explicit_exec = ""
+    if args[0] == "--direct":
+        # Usage: --direct <command_string_or_bin> <startup_class> [extra_args...]
+        if len(args) < 2:
+            return 1
+        explicit_exec = args[1]
+        explicit_class = args[2] if len(args) > 2 else ""
+        extra_args = args[3:]
+        app = resolve_desktop_app(explicit_exec)
+        if not app:
+            app = DesktopApp(
+                desktop_id=re.sub(r"[^A-Za-z0-9_.-]", "_", explicit_class or os.path.basename(explicit_exec.split()[0])),
+                path=None,
+                name=explicit_class or explicit_exec,
+                wm_class=explicit_class,
+                raw_exec=explicit_exec,
+                is_terminal=False,
+                working_dir="",
+            )
+    else:
+        target = args[0]
+        extra_args = args[1:]
+        app = resolve_desktop_app(target)
+        if not app:
+            app = DesktopApp(
+                desktop_id=Path(target).stem,
+                path=None,
+                name=target,
+                wm_class="",
+                raw_exec=target,
+                is_terminal=False,
+                working_dir="",
+            )
+
+    if app.desktop_id.lower() == "albert" and not extra_args:
+        handle_albert()
+        return 0
+
+    argv = build_exec_argv(app.raw_exec, extra_args)
+    exec_real, exec_base = extract_exec_binary(argv)
+    app_id_flag = extract_app_id_flag(argv)
+    class_keys = build_candidate_classes(app, exec_base)
+    if explicit_class:
+        class_keys.add(explicit_class.lower())
+
+    hypr = HyprClient()
+    try:
+        clients = hypr.query("clients", is_json=True)
+        monitors = hypr.query("monitors", is_json=True)
+    except Exception:
+        clients, monitors = [], []
+
+    active_special = get_active_special(monitors)
+    scratchpads = load_scratchpads()
+    sp_match = find_scratchpad_for_app(app, exec_base, class_keys, scratchpads)
+
+    if sp_match is not None:
+        sp_name, cfg = sp_match
+        target_ws = f"special:{sp_name}"
+        matched: list[dict[str, Any]] = []
+        for c in clients:
+            if not c.get("mapped", True):
+                continue
+            cls = str(c.get("class", "")).strip().lower()
+            if cls in class_keys or any(match_rule(c, r) for r in (cfg.get("match") or [])):
+                matched.append(c)
+        matched.sort(key=lambda c: c.get("focusHistoryID", 999999))
+
+        if matched and not extra_args:
+            if cfg.get("move", True):
+                for c in matched:
+                    ws = str((c.get("workspace") or {}).get("name", ""))
+                    if ws != target_ws:
+                        hypr.move_window_silent(c["address"], target_ws)
+            if active_special == target_ws:
+                hypr.toggle_special(sp_name)
+            else:
+                hypr.focus_workspace(target_ws)
+                hypr.focus_window(matched[0]["address"])
+            return 0
+
+        # Launch (or pass URL/file args to scratchpad app)
+        if not matched and not extra_args and is_recently_launched(app.desktop_id):
+            if active_special != target_ws:
+                hypr.focus_workspace(target_ws)
+            return 0
+        if active_special != target_ws:
+            hypr.focus_workspace(target_ws)
+        cmd = argv or (cfg.get("command") or [])
+        spawn_app(app, cmd, hypr=hypr, scratch_ws=sp_name)
+        return 0
+
+    matched = find_matching_clients(clients, app, class_keys, exec_real, exec_base, app_id_flag)
+    if matched and not extra_args:
+        target_win = matched[0]
+        target_ws = str((target_win.get("workspace") or {}).get("name", ""))
+        if target_ws.startswith("special:"):
+            if active_special != target_ws:
+                hypr.focus_workspace(target_ws)
+        else:
+            close_active_special_if_needed(hypr, active_special)
+        hypr.focus_window(target_win["address"])
+        return 0
+
+    if not extra_args and is_recently_launched(app.desktop_id):
+        return 0
+
+    if not matched:
+        close_active_special_if_needed(hypr, active_special)
+    else:
+        target_ws = str((matched[0].get("workspace") or {}).get("name", ""))
+        if not target_ws.startswith("special:"):
+            close_active_special_if_needed(hypr, active_special)
+
+    spawn_app(app, argv)
+    if matched and extra_args:
+        target_ws = str((matched[0].get("workspace") or {}).get("name", ""))
+        if target_ws.startswith("special:") and active_special != target_ws:
+            hypr.focus_workspace(target_ws)
+        hypr.focus_window(matched[0]["address"])
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
