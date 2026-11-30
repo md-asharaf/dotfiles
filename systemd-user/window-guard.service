@@ -1,0 +1,14 @@
+[Unit]
+Description=Warn when a window runs on XWayland or has no matching desktop entry
+PartOf=graphical-session.target
+After=graphical-session.target wayland-wm@hyprland.desktop.service
+ConditionPathExistsGlob=%t/hypr/*/.socket2.sock
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/check-windows --watch
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

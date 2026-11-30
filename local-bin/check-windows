@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import glob
 import json
+import os
+import socket
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path.home() / ".config/spotlight"))
@@ -11,23 +15,99 @@ sys.path.insert(0, str(Path.home() / ".config/spotlight"))
 import appmatch
 import backend
 
+RUNTIME_DIR = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"))
+SETTLE_SECONDS = 1.2
+
+
+def hypr_clients() -> list[dict]:
+    out = subprocess.run(["hyprctl", "-j", "clients"], capture_output=True, text=True).stdout
+    return json.loads(out or "[]")
+
+
+def problems(client: dict, index: dict) -> list[str]:
+    found = []
+    if client.get("xwayland"):
+        found.append("running on XWayland")
+    if appmatch.lookup(index, client) is None:
+        found.append("no desktop entry matches this class")
+    return found
+
+
+def report() -> int:
+    index = backend.SpotlightBackend().class_to_app
+    total = 0
+    for client in hypr_clients():
+        app = appmatch.lookup(index, client)
+        found = problems(client, index)
+        label = app["name"] if app else "-"
+        workspace = (client.get("workspace") or {}).get("name")
+        print(f"{str(client.get('class')):40} -> {label:24} ws={workspace}  {'; '.join(found) or 'ok'}")
+        total += bool(found)
+    return 1 if total else 0
+
+
+def event_socket() -> Path | None:
+    signature = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE")
+    if signature:
+        candidate = RUNTIME_DIR / "hypr" / signature / ".socket2.sock"
+        if candidate.exists():
+            return candidate
+    found = sorted(glob.glob(str(RUNTIME_DIR / "hypr" / "*" / ".socket2.sock")), key=os.path.getmtime, reverse=True)
+    return Path(found[0]) if found else None
+
+
+def notify(title: str, body: str) -> None:
+    try:
+        subprocess.run(["notify-send", "-u", "normal", "-i", "dialog-warning", title, body], check=False)
+    except OSError:
+        return
+
+
+def inspect_new_window(address: str, state: dict, warned: set[str]) -> None:
+    client = next((c for c in hypr_clients() if c.get("address") == address), None)
+    if client is None:
+        return
+    found = problems(client, state["index"])
+    if any("desktop entry" in item for item in found):
+        state["index"] = backend.SpotlightBackend().class_to_app
+        found = problems(client, state["index"])
+    key = str(client.get("class"))
+    if found and key not in warned:
+        warned.add(key)
+        notify("Window guard", f"{key}: {'; '.join(found)}")
+
+
+def watch() -> int:
+    path = event_socket()
+    if path is None:
+        return 1
+    warned: set[str] = set()
+    state = {"index": backend.SpotlightBackend().class_to_app}
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+        sock.connect(str(path))
+        buffer = ""
+        while True:
+            chunk = sock.recv(4096)
+            if not chunk:
+                return 1
+            buffer += chunk.decode(errors="replace")
+            *lines, buffer = buffer.split("\n")
+            for line in lines:
+                name, _, data = line.partition(">>")
+                if name != "openwindow":
+                    continue
+                address = "0x" + data.split(",", 1)[0]
+                time.sleep(SETTLE_SECONDS)
+                try:
+                    inspect_new_window(address, state, warned)
+                except (ValueError, OSError):
+                    continue
+
 
 def main() -> int:
-    clients = json.loads(subprocess.run(["hyprctl", "-j", "clients"], capture_output=True, text=True).stdout or "[]")
-    index = backend.SpotlightBackend().class_to_app
-    problems = 0
-    for client in clients:
-        app = appmatch.lookup(index, client)
-        issues = []
-        if client.get("xwayland"):
-            issues.append("running on XWayland")
-        if app is None:
-            issues.append("no desktop entry matches this class")
-        label = app["name"] if app else "-"
-        status = "; ".join(issues) if issues else "ok"
-        print(f"{str(client.get('class')):40} -> {label:24} ws={(client.get('workspace') or {}).get('name')}  {status}")
-        problems += bool(issues)
-    return 1 if problems else 0
+    if "--watch" in sys.argv[1:]:
+        return watch()
+    return report()
 
 
 if __name__ == "__main__":

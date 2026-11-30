@@ -85,8 +85,6 @@ fi
 # Define mappings: Local Path | Repo Path | Type (dir/file)
 MAPPINGS=(
     "~/.config/ghostty/config|ghostty/config|file"
-    "~/.config/kitty/kitty.conf|kitty/kitty.conf|file"
-    "~/.config/tmux|tmux|dir"
     "~/.config/Antigravity IDE/User/settings.json|antigravity/settings.json|file"
     "~/.config/caelestia|caelestia|dir"
     "~/.config/fastfetch|fastfetch|dir"
@@ -120,10 +118,6 @@ sync_path() {
     local dest_abs="$REPO_DIR/$dest"
 
     if [ ! -e "$src" ]; then
-        # Quiet skip for missing kitty and tmux if not present on this laptop
-        if [[ "$src" == *"kitty"* || "$src" == *"tmux"* ]]; then
-            return
-        fi
         echo -e "${YELLOW}Warning: Source path '$src' does not exist. Skipping.${RESET}"
         return
     fi
@@ -160,6 +154,47 @@ for entry in "${MAPPINGS[@]}"; do
     sync_path "$src" "$dest" "$type"
 done
 
+UPSTREAM_DEFAULTS=(
+    "hypr|~/.local/state/caelestia/dots/hypr"
+    "nvim|~/.local/state/caelestia/dots/nvim"
+    "zed|~/.local/state/caelestia/dots/zed"
+    "fastfetch|~/.local/state/caelestia/dots/fastfetch"
+)
+
+STOCK_FILES=(
+    "nvim/init.lua|3b2d6e9976a515b7c8df08ed7c7f61a5751e9c08a6ff5579d621b87312c9e2c6"
+    "nvim/lua/config/autocmds.lua|ccb2b3a99fe03698bdacaf41b98a48126c70fa38eaa1970e14e7309c876a9635"
+    "nvim/lua/config/lazy.lua|14653a615b10689aa91915f45c284d07d5e7cb6c5f21fdbbf82c7664b9db4eb0"
+    "nvim/stylua.toml|59841fbcee7b707144c6a470e96e96e96062d7a59d2e45bac445984d863e1af2"
+    "fastfetch/full.jsonc|71fa4277e8188a03be90cd5b4229f55a4002f08e3409e4cc5f491e616354677c"
+    "fastfetch/lite.jsonc|fb6326f64533a133f51e48db9d49acce8e2ee08da6328fc28edb3759798d898f"
+)
+
+prune_defaults() {
+    local entry repo_sub upstream rel file hash
+    for entry in "${UPSTREAM_DEFAULTS[@]}"; do
+        IFS="|" read -r repo_sub upstream <<< "$entry"
+        upstream="${upstream/#\~/$HOME}"
+        if [ ! -d "$upstream" ] || [ ! -d "$REPO_DIR/$repo_sub" ]; then
+            continue
+        fi
+        while IFS= read -r -d '' file; do
+            rel="${file#"$REPO_DIR/$repo_sub/"}"
+            if [ -f "$upstream/$rel" ] && cmp -s "$file" "$upstream/$rel"; then
+                rm -f "$file"
+            fi
+        done < <(find "$REPO_DIR/$repo_sub" -type f -print0)
+    done
+    for entry in "${STOCK_FILES[@]}"; do
+        IFS="|" read -r rel hash <<< "$entry"
+        file="$REPO_DIR/$rel"
+        if [ -f "$file" ] && [ "$(sha256sum "$file" | cut -d' ' -f1)" = "$hash" ]; then
+            rm -f "$file"
+        fi
+    done
+    find "$REPO_DIR" -mindepth 1 -type d -empty -not -path "$REPO_DIR/.git/*" -not -path "$REPO_DIR/.git" -delete
+}
+
 SECRET_PATTERN='(API_KEY|MASTER_KEY|SECRET|TOKEN|PASSWORD)[A-Z_]*=["'\''][^"'\'']{8,}|sk-[A-Za-z0-9_-]{32,}|nvapi-[A-Za-z0-9_-]{20,}|github_pat_[A-Za-z0-9_]{20,}|ghp_[A-Za-z0-9]{30,}|AIza[0-9A-Za-z_-]{30,}|-----BEGIN [A-Z ]*PRIVATE KEY-----'
 
 scrub_secrets() {
@@ -177,6 +212,7 @@ scrub_secrets() {
 }
 
 if [ "$DRY_RUN" = false ]; then
+    prune_defaults
     scrub_secrets
 fi
 

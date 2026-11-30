@@ -38,6 +38,17 @@ Run the sync script:
 * **`-c, --clean`**: Destructive synchronization using `rsync --delete`. Removes files in the repository if they have been deleted from your local configurations.
 * **`-h, --help`**: Display script usage directions.
 
+### What is tracked
+Only what differs from a default install. `sync.sh` removes any file identical to the Caelestia upstream defaults in `~/.local/state/caelestia/dots` (hypr, nvim, zed, fastfetch) and the known stock LazyVim and fastfetch starter files (matched by SHA-256, so editing one starts tracking it). Generated files (colour schemes, app state) and apps that are not installed are not tracked.
+
+### Restore on a new machine
+1. Install Caelestia and its dots, so the upstream defaults exist.
+2. Copy this repository over `~/.config`, `~/.local/bin` and `~/.zshrc`; put API keys in `~/.zshenv-secrets` (mode 600).
+3. Enable the user units: `systemctl --user enable --now spotlight.service window-guard.service desktop-focus-sync.path`.
+4. Run `python3 -m unittest discover -s ~/.config/spotlight/tests`.
+
+`window-guard.service` sends a notification when a new window runs on XWayland or has no matching desktop entry; `check-windows` prints the same report on demand.
+
 ### Tracked paths
 `spotlight/` (shell and backend), `systemd-user/` (user units without `default.target.wants/`), `local-bin/` (launcher and window-check scripts) and `flags/` (Chromium and Electron flag files) are synced too. `__pycache__/`, `notes.json` and `face.jpg` are excluded.
 
