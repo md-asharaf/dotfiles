@@ -15,32 +15,96 @@
             "showDate": false,
             "showIcon": true
         },
-        "persistent": true,
-        "status": {
-            "showBattery": true,
-            "showBluetooth": true,
-            "showLockStatus": false,
-            "showNetwork": true,
-            "showWifi": true
+        "persistent": false,
+        "scrollActions": {
+            "brightness": true,
+            "volume": true,
+            "workspaces": true
         },
+        "showOnHover": false,
         "workspaces": {
             "activeTrail": false,
             "showWindows": true,
-            "shown": 10
-        }
+            "shown": 9
+        },
+        "statusIcons": [
+            {
+                "id": "lockStatus",
+                "enabled": false
+            },
+            {
+                "id": "kbLayout",
+                "enabled": true
+            },
+            {
+                "id": "audio",
+                "enabled": true
+            },
+            {
+                "id": "microphone",
+                "enabled": true
+            },
+            {
+                "id": "network",
+                "enabled": true
+            },
+            {
+                "id": "bluetooth",
+                "enabled": true
+            },
+            {
+                "id": "battery",
+                "enabled": true
+            }
+        ]
     },
     "dashboard": {
-        "enabled": true
+        "enabled": false,
+        "showOnHover": false
     },
     "general": {
         "apps": {
+            "explorer": [
+                "dolphin"
+            ],
             "terminal": [
                 "/usr/bin/ghostty",
                 "--gtk-single-instance=true"
             ]
+        },
+        "idle": {
+            "inhibitWhenCharging": true
         }
     },
+    "launcher": {
+        "enableDangerousActions": true,
+        "showOnHover": false,
+        "useFuzzy": {
+            "actions": false,
+            "apps": false,
+            "schemes": false,
+            "variants": false,
+            "wallpapers": true
+        }
+    },
+    "notifs": {
+        "openExpanded": false
+    },
     "services": {
-        "useFahrenheit": false
+        "gpuType": "Auto",
+        "weatherUnits": "Celsius",
+        "sensorUnits": "Celsius"
+    },
+    "sidebar": {
+        "enabled": false,
+        "showOnHover": false
+    },
+    "utilities": {
+        "enabled": false,
+        "toasts": {
+            "capsLockChanged": false,
+            "kbLayoutChanged": false,
+            "dndChanged": false
+        }
     }
 }

@@ -29,6 +29,11 @@ local float_70_80_tag = "float_70_80"
 local float_50_60_tag = "float_50_60"
 local game_tag = "game"
 local xwl_popup_tag = "xwl_popup"
+local system_monitor_tag = "system_monitor"
+local music_player_tag = "music_player"
+local communication_app_tag = "communication_app"
+local todo_app_tag = "todo_app"
+
 
 ----------------------
 ---- Window rules ----
@@ -56,20 +61,18 @@ hl.window_rule({
 
 -- Opaque apps
 tagged_rule(opaque_tag, {
-    "ghostty",                                -- Terminal
-    "equibop",                                -- Discord client
-    "org.quickshell",                         -- Quickshell
-    "feh|imv|swappy",                         -- Image viewers
-    "krita|gimp|inkscape|darktable",          -- Image editors
-    "resolve|kdenlive|shotcut",               -- Video editors
-    "blender|godot",                          -- 3D editors
-    "(steam_app_(default|[0-9]+))|gamescope", -- Games
+    "foot",                          -- Terminal
+    "equibop",                       -- Discord client
+    "org.quickshell",                -- Quickshell
+    "feh|imv|swappy",                -- Image viewers
+    "krita|gimp|inkscape|darktable", -- Image editors
+    "resolve|kdenlive|shotcut",      -- Video editors
+    "blender|godot",                 -- 3D editors
 }, "class")
 
 
 -- Floating apps
 tagged_rule(float_tag, {
-    "google-chrome-stable",                -- Google Chrome
     "guifetch",                           -- System info
     "yad|zenity",                         -- Dialogs
     "wev",                                -- Input detector
@@ -82,6 +85,7 @@ tagged_rule(float_tag, {
 tagged_rule(float_tag, {
     "File (Operation|Upload)( Progress)?", -- File manager operation progress (upload, move, copy, etc)
     ".* Properties",                       -- File properties
+    'Rename ".*"',                         -- File renaming
 }, "title")
 
 
@@ -94,6 +98,9 @@ tagged_rule(float_60_70_tag, {
 }, "title")
 tagged_rule(float_60_70_tag, {
     { title = "(Save|Export) Image", class = "gimp" }, -- GIMP export/save
+})
+tagged_rule(float_60_70_tag, {
+    { title = "Blender File View", class = "blender" }, -- Blender file dialogs
 })
 tagged_rule(float_60_70_tag, {
     "org.pulseaudio.pavucontrol|com.saivert.pwvucontrol", -- Audio control
@@ -117,7 +124,7 @@ tagged_rule(game_tag, {
     "steam_app_[0-9]+",  -- Steam games
     "steam_app_default", -- Lutris games
     "gamescope",         -- Gamescope
-})
+}, "class")
 
 
 -- Xwayland popups
@@ -126,75 +133,27 @@ tagged_rule(xwl_popup_tag, {
     { xwayland = true, title = "",         class = "", initial_title = "", initial_class = "" }
 })
 
--------------------------
----- Scratchpads -------
--------------------------
 
--- Ghostty
-hl.window_rule({
-    match = { class = "com.mitchellh.ghostty" },
-    workspace = "special:scratch-terminal",
-    float = true,
-    size = "(monitor_w*0.70) (monitor_h*0.70)",
-    center = true,
-})
+-- Special workspaces
+tagged_rule(system_monitor_tag, { "btop" }, "class")
+tagged_rule(music_player_tag, {
+    "feishin|Supersonic|Plexamp",                                  -- Self hosted
+    "Spotify",                                                     -- Spotify
+    "Cider",                                                       -- Apple music
+    "com.github.th-ch.youtube-music|com-maxrave-simpmusic-MainKt", -- YouTube music
+}, "class")
+tagged_rule(music_player_tag, {
+    "Spotify|Spotify Free" -- Spotify wayland, it has no class for some reason
+}, "initial_title")
+tagged_rule(communication_app_tag, {
+    "discord|equibop|vesktop", -- Discord clients
+    "whatsapp"                 -- Whatsapp
+}, "class")
+tagged_rule(todo_app_tag, {
+    "todoist" -- Todoist
+}, "class")
 
--- Chrome
-hl.window_rule({
-    match = { class = "google-chrome" },
-    workspace = "special:scratch-chrome",
-    float = true,
-    size = "(monitor_w*0.70) (monitor_h*0.70)",
-    center = true,
-})
 
--- Discord / Vesktop
-hl.window_rule({
-    match = { class = "vesktop" },
-    workspace = "special:scratch-discord",
-    float = true,
-    size = "(monitor_w*0.70) (monitor_h*0.70)",
-    center = true,
-})
-
--- WhatsApp
-hl.window_rule({
-    match = { class = "WhatsApp Desktop" },
-    workspace = "special:scratch-whatsapp",
-    float = true,
-    size = "(monitor_w*0.70) (monitor_h*0.70)",
-    center = true,
-})
-
--- Telegram
-hl.window_rule({
-    match = { class = "org.telegram.desktop" },
-    workspace = "special:scratch-telegram",
-    float = true,
-    size = "(monitor_w*0.70) (monitor_h*0.70)",
-    center = true,
-})
-
--- Spotify
-hl.window_rule({
-    match = { class = "spotify" },
-    workspace = "special:scratch-spotify",
-    float = true,
-    size = "(monitor_w*0.70) (monitor_h*0.70)",
-    center = true,
-})
-
--------------------------
----- Default Workspaces ----
--------------------------
-hl.window_rule({ match = { class = "zen|zen-browser|zen-beta|Zen" }, workspace ="1" })
-hl.window_rule({ match = { class = "antigravity-ide" }, workspace = "2" })
-hl.window_rule({ match = { class = "dev.zed.Zed" }, workspace = "3" })
-hl.window_rule({ match = { class = "jetbrains-webstorm|jetbrains-idea|jetbrains-pycharm" }, workspace = "4" })
-hl.window_rule({ match = { class = "Postman" }, workspace = "5" })
-hl.window_rule({ match = { class = "jetbrains-datagrip" }, workspace = "6" })
-hl.window_rule({ match = { class = "Thunar|thunar" }, workspace = "7" })
-hl.window_rule({ match = { class = "Termius" }, workspace = "8" })
 -----------------------
 ---- Per app rules ----
 -----------------------
@@ -226,7 +185,7 @@ create_tag(float_tag, { float = true })
 create_tag(float_50_60_tag, { float = true, size = "(monitor_w*0.5) (monitor_h*0.6)", center = true })
 create_tag(float_60_70_tag, { float = true, size = "(monitor_w*0.6) (monitor_h*0.7)", center = true })
 create_tag(float_70_80_tag, { float = true, size = "(monitor_w*0.7) (monitor_h*0.8)", center = true })
-create_tag(game_tag, { immediate = true, idle_inhibit = "always" })
+create_tag(game_tag, { opaque = true, immediate = true, idle_inhibit = "always" })
 create_tag(xwl_popup_tag, {
     no_dim = true,
     no_shadow = true,
@@ -234,6 +193,11 @@ create_tag(xwl_popup_tag, {
     opaque = true,
     rounding = math.min(10, vars.windowRounding), -- Popups are usually small, so we want to limit the rounding
 })
+create_tag(system_monitor_tag, { workspace = "special:sysmon" })
+create_tag(music_player_tag, { workspace = "special:music" })
+create_tag(communication_app_tag, { workspace = "special:communication" })
+create_tag(todo_app_tag, { workspace = "special:todo" })
+
 
 -------------------------
 ---- Workspace rules ----
@@ -256,5 +220,3 @@ hl.layer_rule({ match = { namespace = "launcher" }, animation = "popin 80%", blu
 -- Shell
 hl.layer_rule({ match = { namespace = "caelestia-(border-exclusion|area-picker)" }, no_anim = true })
 hl.layer_rule({ match = { namespace = "caelestia-(drawers|background)" }, animation = "fade" })
-
-

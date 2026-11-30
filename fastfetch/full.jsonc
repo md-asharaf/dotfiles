@@ -4,7 +4,6 @@
     // PNG requires imagemagick (sudo pacman -Syu imagemagick)
     // replace by "$(find \"${XDG_CONFIG_HOME:-$HOME/.config}/fastfetch/png/\" -name \"*.png\" | shuf -n 1)" for random PNG
     "padding": {
-      "top": 4,
       "left": 2,
       "right": 5
     },
@@ -48,98 +47,6 @@
       "type": "uptime",
       "key": "└ Uptime",
       "keyColor": "yellow"
-    },
-    "break",
-    {
-      "type": "de",
-      "key": " DE",
-      "keyColor": "blue"
-    },
-    {
-      "type": "wm",
-      "key": "├ Window Manager",
-      "keyColor": "blue"
-    },
-    {
-      "type": "lm",
-      "key": "├ Login Manager",
-      "keyColor": "blue"
-    },
-    {
-      "type": "wmtheme",
-      "key": "├󰉼 WM Theme",
-      "keyColor": "blue" 
-    },
-    {
-      "type": "theme",
-      "key": "├󰉼 Color Themes",
-      "keyColor": "blue",
-      "format": "{theme1}"
-    },
-    {
-      "type": "icons",
-      "key": "├󰀻 System Icons",
-      "keyColor": "blue",
-      "format": "{icons1}"
-    },
-    {
-      "type": "font",
-      "key": "├ System Fonts",
-      "keyColor": "blue",
-      "format": "{font1}"
-    },
-    {
-      "type": "terminal",
-      "key": "└ Terminal",
-      "keyColor": "blue"
-    },
-    "break",                  
-    {
-      "type": "chassis",
-      "key": "󰌢 PC",
-      "keyColor": "green"
-    },
-    {
-      "type": "battery",
-      "key": "├ Battery",
-      "keyColor": "green"
-    },
-    {
-      "type": "memory",
-      "key": "├ Memory",
-      "keyColor": "green",
-      "percent": {
-        "type": 3,
-        "green": 30,
-        "yellow": 70
-      }
-    },
-    {
-      "type": "cpu",
-      "key": "├󰻠 CPU",
-      "keyColor": "green",
-      "temp": true
-    },
-    {
-      "type": "gpu",
-      "key": "├󰍛 GPU",
-      "keyColor": "green",
-      "temp": true
-    },
-    {
-      "type": "opengl",
-      "key": "├󰍛 OpenGL",
-      "keyColor": "green"
-    },
-    {
-      "type": "vulkan",
-      "key": "├󰍛 Vulkan",
-      "keyColor": "green"
-    },
-    {
-      "type": "display",
-      "key": "└󰍹 Display(s)",
-      "keyColor": "green"
     }
   ]
 }

@@ -1,3 +1,9 @@
+typeset -U path PATH
+path=($^path(:A))
+# Load ZSH Auto Complete Plugin
+#source /usr/share/zsh/plugins/zsh-autocomplete/zsh-autocomplete.plugin.zsh
+#zstyle ':autocomplete:*' min-input 1
+#zstyle ':autocomplete:*' delay 0.05
 # Enable Powerlevel10k instant prompt. Should stay close to the top of ~/.zshrc.
 # Initialization code that may require console input (password prompts, [y/n]
 # confirmations, etc.) must go above this block; everything else may go below.
@@ -15,8 +21,24 @@ export ZSH="$HOME/.oh-my-zsh"
 # load a random theme each time Oh My Zsh is loaded, in which case,
 # to know which specific one was loaded, run: echo $RANDOM_THEME
 # See https://github.com/ohmyzsh/ohmyzsh/wiki/Themes
-ZSH_THEME="powerlevel10k/powerlevel10k"
-POWERLEVEL9K_INSTANT_PROMPT=off
+# Check if the shell running inside an IDE terminal
+if [[ "$TERM_PROGRAM" == "vscode" ]] || \
+   [[ "$TERM_PROGRAM" == "zed" ]] || \
+   [[ "$TERMINAL_EMULATOR" == "JetBrains-JediTerm" ]] || \
+   [[ -n "$INTELLIJ_ENVIRONMENT_READER" ]] || \
+   [[ "$TERM" == "xterm-256color-italic" ]] || \
+   [[ -n "$ANTIGRAVITY" ]]; then
+  
+  # Load Robby Russell inside IDE terminals
+  ZSH_THEME="robbyrussell"
+
+else
+  # Default to Powerlevel10k in normal standalone terminals
+  #ZSH_THEME="powerlevel10k/powerlevel10k"
+  ZSH_THEME="robbyrussell"
+  #POWERLEVEL9K_INSTANT_PROMPT=off
+fi
+
 # Set list of themes to pick from when loading at random
 # Setting this variable when ZSH_THEME=random will cause zsh to load
 # a theme from this variable instead of looking in $ZSH/themes/
@@ -78,8 +100,48 @@ POWERLEVEL9K_INSTANT_PROMPT=off
 # Example format: plugins=(rails git textmate ruby lighthouse)
 # Add wisely, as too many plugins slow down shell startup.
 plugins=(
+  sudo
+  extract
+  z
+  copypath
+  copyfile
+  colored-man-pages
+  command-not-found
+  archlinux
+  ssh
+  themes
+  golang
+
+  # Frontend & JS/TS Ecosystem (React, Next.js, Express, NestJS)
+  node
+  npm
+  nestjs
+  nvm
+
+  # Java & Spring Boot Ecosystem
+  mvn
+  gradle
+  spring
+
+  # PHP & Laravel Ecosystem
+  laravel
+  composer
+
+  # Python & FastAPI Ecosystem
+  pip
+  python
+
+  # Infrastructure, Containerization & Cloud (Docker, Compose, AWS)
+  docker
+  docker-compose
+  aws
+
+  # Database & Caching (Redis)
+  redis-cli
+  postgres
+
+  # external plugins
   fzf-tab
-  git
   zsh-autosuggestions
   zsh-syntax-highlighting
 )
@@ -147,7 +209,7 @@ export FZF_DEFAULT_COMMAND='fd --type f --hidden --follow --exclude .git'
 
 export FZF_CTRL_T_COMMAND="$FZF_DEFAULT_COMMAND"
 
-export FZF_ALT_C_COMMAND='fd --type d --hidden --follow --exclude .git --exclude node_modules'
+export FZF_ALT_C_COMMAND='fd --type d --hidden --follow --exclude .git --exclude node_modules --exclude .nvm --exclude .npm --exclude .cargo --exclude .yarn --exclude .docker --exclude .agents --exclude .claude --exclude .antigravity --exclude .oh-my-zsh --exclude pnpm --exclude .zed --exclude .antigravity-ide --exclude JetBrains --exclude .copilot --exclude .gemini --exclude .java --exclude .bun --exclude go --exclude .local --exclude .cache --exclude .config --exclude .m2'
 
 export FZF_DEFAULT_OPTS='
 --height=70%
@@ -222,7 +284,6 @@ alias ll='eza -lah --icons --git'
 alias la='eza -a --icons'
 alias lt='eza --tree --level=2 --icons'
 
-alias cat='bat'
 
 alias ..='cd ..'
 alias ...='cd ../..'
@@ -253,3 +314,14 @@ export EDITOR=nvim
 
 # opencode
 export PATH=/home/md-asharaf/.opencode/bin:$PATH
+[ -f "$HOME/.zshenv-secrets" ] && source "$HOME/.zshenv-secrets"
+
+
+alias portainer='docker compose -f ~/docker/portainer/docker-compose.yml'
+alias portainer='docker compose -f ~/docker/portainer/docker-compose.yml'
+export CLAUDE_CODE_SUBAGENT_MODEL=sonnet
+
+
+
+# Added by Antigravity CLI installer
+export PATH="/home/md-asharaf/.local/bin:$PATH"

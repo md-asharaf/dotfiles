@@ -13,6 +13,10 @@ local function normalise_keybind(key)
     return key:gsub("%s+", ""):lower()
 end
 
+local function valid_keybind(key)
+    return type(key) == "string" and key:match("%S") ~= nil
+end
+
 local function repeating_unless_mouse(key)
     return not normalise_keybind(key):find("mouse", 1, true) and repeating or nil
 end
@@ -21,10 +25,10 @@ local function flatten_keybinds(keybinds, keys)
     keys = keys or {}
 
     if type(keybinds) == "table" then
-        for _, keybind in ipairs(keybinds) do
+        for _, keybind in pairs(keybinds) do
             flatten_keybinds(keybind, keys)
         end
-    elseif keybinds ~= nil then
+    elseif valid_keybind(keybinds) then
         keys[#keys + 1] = keybinds
     end
 
@@ -39,6 +43,10 @@ local function create_bind(keybinds, action, flags)
     for _, key in ipairs(flatten_keybinds(keybinds)) do
         hl.bind(key, action, get_flags(key))
     end
+end
+
+local function extend_keybind(base, suffix)
+    return valid_keybind(base) and base .. " + " .. suffix or nil
 end
 
 -- Launcher
@@ -62,22 +70,19 @@ create_bind(vars.kbLock, hl.dsp.global("caelestia:lock"))
 create_bind(vars.kbRestoreLock, function()
     hl.dispatch(hl.dsp.exec_cmd("caelestia shell -d"))
     hl.dispatch(hl.dsp.global("caelestia:lock"))
-end)
+end, locked)
 
 -- Kill/restart
-create_bind("CTRL + SUPER + SHIFT + R", hl.dsp.exec_cmd("qs -c caelestia kill"), release)
-create_bind(
-    "CTRL + SUPER + ALT + R",
-    hl.dsp.exec_cmd("qs -c caelestia kill; sleep .1; caelestia shell -d"),
-    release
-)
+create_bind("CTRL + SUPER + SHIFT + R", hl.dsp.exec_cmd("caelestia shell -k"), release)
+create_bind("CTRL + SUPER + ALT + R", hl.dsp.exec_cmd("caelestia shell -r -d"), release)
 
 for i = 1, 10 do
     local key = i % 10 -- 10 maps to key 0
-    create_bind(vars.kbGoToWs .. " + " .. key, fn.wsaction("focus", "", i))
-    create_bind(vars.kbMoveWinToWs .. " + " .. key, fn.wsaction("move", "", i))
-    create_bind(vars.kbGoToWsGroup .. " + " .. key, fn.wsaction("focus", "group", i))
-    create_bind(vars.kbMoveWinToWsGroup .. " + " .. key, fn.wsaction("move", "group", i))
+    create_bind(extend_keybind(vars.kbGoToWs, key), fn.wsaction("focus", "", i))
+    create_bind(extend_keybind(vars.kbMoveWinToWs, key), fn.wsaction("move", "", i))
+    create_bind(extend_keybind(vars.kbGoToWsGroup, key), fn.wsaction("focus", "group", i))
+    create_bind(extend_keybind(vars.kbMoveWinToWsGroup, key), fn.wsaction("move", "group", i))
+    create_bind(extend_keybind(vars.kbMoveWinToWsSilent, key), fn.wsaction("move_silent", "", i))
 end
 
 -- Go to workspace -1/+1
@@ -103,7 +108,7 @@ create_bind(vars.kbWindowGroupCycleNext, hl.dsp.group.next(), repeating)
 create_bind(vars.kbWindowGroupCyclePrev, hl.dsp.group.prev(), repeating)
 create_bind(vars.kbToggleGroup, hl.dsp.group.toggle())
 create_bind(vars.kbUngroup, hl.dsp.window.move({ out_of_group = true }))
-create_bind(vars.kbGroupLockActive, hl.dsp.group.lock_active())
+create_bind(vars.kbGroupLockActive, hl.dsp.group.lock())
 
 -- Window actions
 for _, dir in ipairs({ "left", "right", "up", "down" }) do
@@ -116,7 +121,7 @@ create_bind(vars.kbWindowIncreaseWidth, fn.resize_active_window(10, 0), repeatin
 create_bind(vars.kbWindowDecreaseHeight, fn.resize_active_window(0, -10), repeating)
 create_bind(vars.kbWindowIncreaseHeight, fn.resize_active_window(0, 10), repeating)
 
-create_bind({ "SUPER + mouse:272" }, hl.dsp.window.drag(), mouse)
+create_bind({ vars.kbMoveWindow, "SUPER + mouse:272" }, hl.dsp.window.drag(), mouse)
 create_bind({ vars.kbResizeWindow, "SUPER + mouse:273" }, hl.dsp.window.resize(), mouse)
 create_bind(vars.kbCenterWindow, hl.dsp.window.center())
 create_bind(vars.kbNormalizeWindow, function()
@@ -135,22 +140,24 @@ create_bind(vars.kbWindowPip, function()
         end
     end
 end)
+create_bind(vars.kbPinWindow, hl.dsp.window.pin())
+create_bind(vars.kbWindowFullscreen, hl.dsp.window.fullscreen({ mode = "fullscreen" }))
 create_bind(vars.kbWindowBorderedFullscreen, hl.dsp.window.fullscreen({ mode = "maximized" }))
 create_bind(vars.kbToggleWindowFloating, hl.dsp.window.float())
 create_bind(vars.kbCloseWindow, hl.dsp.window.close())
 
+-- Special workspace toggles
+create_bind(vars.kbSpecialWs, fn.toggle("specialws"))
+create_bind(vars.kbSystemMonitorWs, fn.toggle("sysmon"))
+create_bind(vars.kbMusicWs, fn.toggle("music"))
+create_bind(vars.kbCommunicationWs, fn.toggle("communication"))
+create_bind(vars.kbTodoWs, fn.toggle("todo"))
+
 -- Apps
-create_bind(vars.kbTerminal, fn.toggle("scratch-terminal"))
-create_bind(vars.kbGoogleChrome, fn.toggle("scratch-chrome"))
-create_bind(vars.kbDiscord, fn.toggle("scratch-discord"))
-create_bind(vars.kbWhatsapp, fn.toggle("scratch-whatsapp"))
-create_bind(vars.kbTelegram, fn.toggle("scratch-telegram"))
-create_bind(vars.kbMusic, fn.toggle("scratch-spotify"))
-create_bind(vars.kbBrowser, fn.launch_or_focus(vars.browser, "zen"))
-create_bind(vars.kbEditor, fn.launch_or_focus(vars.editor, "dev.zed.Zed"))
-create_bind(vars.kbFileExplorer, fn.launch_or_focus(vars.fileExplorer, "thunar"))
-create_bind(vars.kbTermius, fn.launch_or_focus(vars.termius, "Termius"))
-create_bind(vars.kbPostman, fn.launch_or_focus(vars.postman, "Postman"))
+create_bind(vars.kbTerminal, hl.dsp.exec_cmd(vars.terminal))
+create_bind(vars.kbBrowser, hl.dsp.exec_cmd(vars.browser))
+create_bind(vars.kbEditor, hl.dsp.exec_cmd(vars.editor))
+create_bind(vars.kbFileExplorer, hl.dsp.exec_cmd(vars.fileExplorer))
 create_bind(vars.kbAudioSettings, hl.dsp.exec_cmd(vars.audioSettings))
 
 -- Utilities
