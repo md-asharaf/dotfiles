@@ -1137,6 +1137,50 @@ class SpotlightBackend:
             extras.spawn_detached(item["cmd"], isolate_scope=False)
 
 
+def _audible_apps() -> list[str] | None:
+    try:
+        done = subprocess.run(
+            ["pactl", "--format=json", "list", "sink-inputs"], capture_output=True, text=True, timeout=2
+        )
+        if done.returncode != 0:
+            return None
+        streams = json.loads(done.stdout or "[]")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    if not isinstance(streams, list):
+        return None
+    names = set()
+    for stream in streams:
+        if not isinstance(stream, dict):
+            continue
+        if stream.get("corked") or stream.get("mute"):
+            continue
+        props = stream.get("properties") or {}
+        name = str(props.get("application.name") or props.get("application.process.binary") or "").strip()
+        if name:
+            names.add(name)
+    return sorted(names)
+
+
+def _start_audio_watch(out_lock: "threading.Lock") -> None:
+    import threading
+
+    def _worker() -> None:
+        last: object = object()
+        while True:
+            try:
+                apps = _audible_apps()
+                if apps != last:
+                    last = apps
+                    with out_lock:
+                        print(json.dumps({"type": "audio_active", "apps": apps}), flush=True)
+            except Exception:
+                last = object()
+            time.sleep(1.0)
+
+    threading.Thread(target=_worker, daemon=True).start()
+
+
 def _start_notif_toasts(out_lock: "threading.Lock", backend: "SpotlightBackend") -> None:
     import threading
 
@@ -1195,6 +1239,7 @@ def main() -> int:
     threading.Thread(target=_mute_caelestia_async, daemon=True).start()
     backend = SpotlightBackend()
     _start_notif_toasts(out_lock, backend)
+    _start_audio_watch(out_lock)
     for raw_line in sys.stdin:
         line = raw_line.strip()
         if not line:

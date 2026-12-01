@@ -36,6 +36,7 @@ ShellRoot {
     property bool widgetsEnabled: false
     property var widgetsData: ({})
     property bool islandEnabled: true
+    property var audibleApps: null
     Connections {
         target: Hyprland
 
@@ -420,6 +421,8 @@ ShellRoot {
                     } else if (msg.type === "notif_list") {
                         root.ncItems = msg.items || [];
                         root.ncDnd   = msg.dnd   || false;
+                    } else if (msg.type === "audio_active") {
+                        root.audibleApps = msg.apps === undefined ? null : msg.apps;
                     } else if (msg.type === "notif_dnd") {
                         root.ncDnd = msg.dnd || false;
                     } else if (msg.type === "menubar_state") {
@@ -496,6 +499,7 @@ ShellRoot {
 
     DynamicIsland {
         id: dynamicIsland
+        audibleApps: root.audibleApps
         enabled: root.islandEnabled && !root.fullscreenActive
         targetScreen: root.activeScreen
         activeTimers: root.islandTimers
@@ -509,6 +513,7 @@ ShellRoot {
 
     ControlCenter {
         id: controlCenter
+        audibleApps: root.audibleApps
         open: root.controlOpen
         targetScreen: root.activeScreen
         state: root.controlState

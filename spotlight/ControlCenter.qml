@@ -40,6 +40,20 @@ Item {
         return list;
     }
 
+    property var audibleApps: null
+
+    function isAudible(candidate): bool {
+        if (audibleApps === null || audibleApps === undefined)
+            return true;
+        const names = [candidate.identity, candidate.desktopEntry].map(n => (n || "").toLowerCase()).filter(n => n.length >= 3);
+        if (names.length === 0)
+            return true;
+        return audibleApps.some(app => {
+            const stream = app.toLowerCase();
+            return names.some(name => stream.includes(name) || (stream.length >= 3 && name.includes(stream)));
+        });
+    }
+
     property MprisPlayer lastPlayingPlayer: null
     property MprisPlayer latestPlayer: null
 
@@ -64,10 +78,10 @@ Item {
         const players = Mpris.players.values;
         if (!players)
             return null;
-        if (latestPlayer && latestPlayer.playbackState === MprisPlaybackState.Playing && players.some(p => p === latestPlayer))
+        if (latestPlayer && latestPlayer.playbackState === MprisPlaybackState.Playing && isAudible(latestPlayer) && players.some(p => p === latestPlayer))
             return latestPlayer;
         for (let i = 0; i < players.length; i++) {
-            if (players[i].playbackState === MprisPlaybackState.Playing)
+            if (players[i].playbackState === MprisPlaybackState.Playing && isAudible(players[i]))
                 return players[i];
         }
         return null;
@@ -971,7 +985,7 @@ Item {
                                     color: p2Hov.containsMouse ? "#32FFFFFF" : "#1EFFFFFF"
                                     Text {
                                         anchors.centerIn: parent
-                                        text: (root.player?.playbackState === MprisPlaybackState.Playing) ? "󰏤" : "󰐊"
+                                        text: (root.player?.playbackState === MprisPlaybackState.Playing && root.isAudible(root.player)) ? "󰏤" : "󰐊"
                                         font { family: "JetBrainsMono Nerd Font"; pixelSize: 15 } color: "#F5F5F7"
                                     }
                                     MouseArea { id: p2Hov; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.player?.togglePlaying() }
