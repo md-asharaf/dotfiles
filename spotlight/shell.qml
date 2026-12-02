@@ -322,9 +322,18 @@ ShellRoot {
     IpcHandler {
         target: "toast"
         function push(payload: string): void {
+            if (root.ncDnd)
+                return;
             const parts = (payload || "").split("||");
             notifBanner.showToast(parts[0] || "System", parts[1] || "", parts[2] || "");
         }
+    }
+
+    IpcHandler {
+        target: "lock"
+        function lock(): void { lockScreen.lockNow(); }
+        function unlock(): void { lockScreen.unlockNow(); }
+        function isLocked(): bool { return lockScreen.locked; }
     }
 
     Timer {
@@ -404,6 +413,8 @@ ShellRoot {
                         dockRefreshDebounce.restart();
                     } else if (msg.type === "control_state") {
                         root.controlState = msg.data || ({});
+                        if (msg.data && msg.data.dndEnabled !== undefined)
+                            root.ncDnd = !!msg.data.dndEnabled;
                     } else if (msg.type === "control_brightness") {
                         const updated = Object.assign({}, root.controlState);
                         updated.brightness = (msg.data && msg.data.brightness !== undefined) ? msg.data.brightness : updated.brightness;
@@ -425,6 +436,9 @@ ShellRoot {
                         root.audibleApps = msg.apps === undefined ? null : msg.apps;
                     } else if (msg.type === "notif_dnd") {
                         root.ncDnd = msg.dnd || false;
+                        const updated = Object.assign({}, root.controlState);
+                        updated.dndEnabled = root.ncDnd;
+                        root.controlState = updated;
                     } else if (msg.type === "menubar_state") {
                         root.menuBarData = msg.data || ({});
                     } else if (msg.type === "wallpaper_list") {
@@ -497,17 +511,23 @@ ShellRoot {
         }
     }
 
+    readonly property bool isRecording: !!(root.menuBarData && root.menuBarData.recording)
+    readonly property bool isRecordingPaused: !!(root.menuBarData && root.menuBarData.recordingPaused)
+
     DynamicIsland {
         id: dynamicIsland
         audibleApps: root.audibleApps
-        enabled: root.islandEnabled && !root.fullscreenActive
+        enabled: root.islandEnabled && (!root.fullscreenActive || root.isRecording || dynamicIsland.expanded)
         targetScreen: root.activeScreen
         activeTimers: root.islandTimers
-        widgetsVisible: root.widgetsEnabled
+        recording: root.isRecording
+        recordingPaused: root.isRecordingPaused
+        recordingElapsed: (root.menuBarData && root.menuBarData.recordingElapsed) ? root.menuBarData.recordingElapsed : 0
+        brightness: (root.controlState && root.controlState.brightness !== undefined) ? root.controlState.brightness : -1
         onRequestTimersRefresh: root.sendBackend({ type: "island_timers" })
-        onOpenControlCenter: root.toggleControl()
-        onOpenCaptureBar: root.openCaptureBar()
-        onToggleWidgets: root.toggleWidgetsPanel()
+        onCancelTimerRequested: pid => root.sendBackend({ type: "cancel_timer", pid: pid })
+        onStopRecordRequested: root.sendBackend({ type: "control_exec", op: "system_action", action: "stop_record" })
+        onPauseRecordRequested: root.sendBackend({ type: "control_exec", op: "system_action", action: "pause_record" })
         onFocusMedia: (identity, title) => root.sendBackend({ type: "media_focus", identity: identity, title: title })
     }
 
@@ -548,7 +568,7 @@ ShellRoot {
 
     NotifBanner {
         id: notifBanner
-        visible: toastOpen && !root.fullscreenActive
+        blockedByFullscreen: root.fullscreenActive
         targetScreen: root.activeScreen
     }
 
@@ -599,8 +619,19 @@ ShellRoot {
         id: screenshotBar
         open: root.captureOpen
         targetScreen: root.activeScreen
+        recording: root.isRecording
+        recordingPaused: root.isRecordingPaused
         onCaptureRequested: mode => root.sendBackend({ type: "capture_run", mode: mode })
+        onStopRecordRequested: root.sendBackend({ type: "control_exec", op: "system_action", action: "stop_record" })
+        onPauseRecordRequested: root.sendBackend({ type: "control_exec", op: "system_action", action: "pause_record" })
         onCloseRequested: root.captureOpen = false
+    }
+
+    LockScreen {
+        id: lockScreen
+        batteryPct: (root.menuBarData && root.menuBarData.battery && root.menuBarData.battery.percent !== undefined) ? root.menuBarData.battery.percent : -1
+        batteryCharging: !!(root.menuBarData && root.menuBarData.battery && root.menuBarData.battery.charging)
+        onSleepRequested: root.sendBackend({ type: "control_exec", op: "system_action", action: "sleep" })
     }
 
     Timer {

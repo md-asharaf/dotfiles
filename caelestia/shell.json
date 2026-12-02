@@ -87,8 +87,14 @@
             "wallpapers": true
         }
     },
+    "lock": {
+        "useWallpaper": true
+    },
     "notifs": {
         "openExpanded": false
+    },
+    "osd": {
+        "enabled": false
     },
     "services": {
         "gpuType": "Auto",
@@ -102,9 +108,14 @@
     "utilities": {
         "enabled": false,
         "toasts": {
+            "audioInputChanged": false,
+            "audioOutputChanged": false,
             "capsLockChanged": false,
+            "chargingChanged": false,
+            "dndChanged": false,
             "kbLayoutChanged": false,
-            "dndChanged": false
+            "nowPlaying": false,
+            "numLockChanged": false
         }
     }
 }

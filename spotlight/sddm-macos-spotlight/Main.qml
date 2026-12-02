@@ -1,5 +1,6 @@
-import QtQuick 2.15
-import QtQuick.Controls 2.15
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Effects
 import SddmComponents 2.0
 
 Rectangle {
@@ -77,15 +78,35 @@ Rectangle {
             color: Qt.rgba(1, 1, 1, 0.14)
             border.color: Qt.rgba(1, 1, 1, 0.35)
             border.width: 2
-            clip: true
 
-            Image {
-                id: avatarImg
+            Item {
                 anchors.fill: parent
                 anchors.margins: 2
-                source: config.Avatar || "face.jpg"
-                fillMode: Image.PreserveAspectCrop
-                visible: status === Image.Ready
+                visible: avatarImg.status === Image.Ready
+
+                Image {
+                    id: avatarImg
+                    anchors.fill: parent
+                    source: config.Avatar || "face.jpg"
+                    fillMode: Image.PreserveAspectCrop
+                    smooth: true
+                    visible: false
+                }
+
+                Rectangle {
+                    id: avatarMask
+                    anchors.fill: parent
+                    radius: width / 2
+                    visible: false
+                    layer.enabled: true
+                }
+
+                MultiEffect {
+                    anchors.fill: avatarImg
+                    source: avatarImg
+                    maskEnabled: true
+                    maskSource: avatarMask
+                }
             }
 
             Text {

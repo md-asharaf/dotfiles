@@ -79,9 +79,11 @@ Rectangle {
         if (appLower.includes("spotify"))  return "󰓇";
         if (appLower.includes("telegram")) return "󰔁";
         if (appLower.includes("whatsapp")) return "󰖣";
+        if (appLower.includes("battery"))  return "󰂃";
+        if (appLower.includes("bluetooth")) return "󰂯";
         if (appLower.includes("zen") || appLower.includes("firefox")) return "󰈹";
         if (appLower.includes("color"))    return "󰌁";
-        if (appLower.includes("ocr") || appLower.includes("screen")) return "󰄀";
+        if (appLower.includes("ocr") || appLower.includes("screen") || appLower.includes("caelestia")) return "󰄀";
         if (appLower.includes("mail"))     return "󰇮";
         return "󰂚";
     }
@@ -89,9 +91,11 @@ Rectangle {
         if (appLower.includes("spotify"))  return "#1DB954";
         if (appLower.includes("telegram")) return "#2AABEE";
         if (appLower.includes("whatsapp")) return "#25D366";
+        if (appLower.includes("battery"))  return "#FF9F0A";
+        if (appLower.includes("bluetooth")) return "#0A84FF";
         if (appLower.includes("zen") || appLower.includes("firefox")) return "#0A84FF";
         if (appLower.includes("color"))    return "#AF52DE";
-        if (appLower.includes("ocr") || appLower.includes("screen")) return "#0A84FF";
+        if (appLower.includes("ocr") || appLower.includes("screen") || appLower.includes("caelestia")) return "#0A84FF";
         return "#5E5CE6";
     }
 

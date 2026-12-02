@@ -10,6 +10,7 @@ PanelWindow {
 
     property var targetScreen: null
     property bool toastOpen: false
+    property bool blockedByFullscreen: false
     property string appName: "System"
     property string title: ""
     property string body: ""
@@ -47,6 +48,20 @@ PanelWindow {
         return escaped.replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1">$1</a>');
     }
 
+    function openFileTarget(): bool {
+        const thumb = toFileUrl(imagePath);
+        if (thumb && thumb.startsWith("file://")) {
+            Qt.openUrlExternally(thumb);
+            return true;
+        }
+        const m = (body || "").match(/(\/[^\s'"]+\.(?:png|jpe?g|webp|mp4|mkv|webm))/i);
+        if (m && m[1]) {
+            Qt.openUrlExternally("file://" + m[1]);
+            return true;
+        }
+        return false;
+    }
+
     readonly property string resolvedThumb: toFileUrl(imagePath)
     readonly property string resolvedIcon: resolveIcon(appIcon)
     readonly property color badgeColor: {
@@ -54,13 +69,15 @@ PanelWindow {
         if (a.includes("whatsapp")) return "#25D366";
         if (a.includes("telegram")) return "#2AABEE";
         if (a.includes("spotify"))  return "#1DB954";
+        if (a.includes("battery"))  return "#FF9F0A";
+        if (a.includes("bluetooth")) return "#0A84FF";
         if (a.includes("color"))    return "#AF52DE";
-        if (a.includes("screen") || a.includes("ocr")) return "#0A84FF";
+        if (a.includes("screen") || a.includes("ocr") || a.includes("caelestia")) return "#0A84FF";
         return "#5E5CE6";
     }
 
     screen: root.targetScreen || Quickshell.screens[0]
-    visible: toastOpen
+    visible: toastOpen && !blockedByFullscreen
     color: "transparent"
 
     WlrLayershell.namespace: "notifbanner"
@@ -95,8 +112,12 @@ PanelWindow {
 
         MouseArea {
             anchors.fill: parent
+            z: 0
             cursorShape: Qt.PointingHandCursor
-            onClicked: root.toastOpen = false
+            onClicked: {
+                root.openFileTarget();
+                root.toastOpen = false;
+            }
         }
 
         ColumnLayout {
@@ -107,7 +128,7 @@ PanelWindow {
                 top: parent.top
                 topMargin: 11
                 leftMargin: 12
-                rightMargin: 12
+                rightMargin: 10
             }
             spacing: 8
 
@@ -140,8 +161,10 @@ PanelWindow {
                             if (a.includes("whatsapp")) return "󰖣";
                             if (a.includes("telegram")) return "󰔁";
                             if (a.includes("spotify"))  return "󰓇";
+                            if (a.includes("battery"))  return "󰂃";
+                            if (a.includes("bluetooth")) return "󰂯";
                             if (a.includes("color"))    return "󰌁";
-                            if (a.includes("screen") || a.includes("ocr")) return "󰄀";
+                            if (a.includes("screen") || a.includes("ocr") || a.includes("caelestia")) return "󰄀";
                             return "󰂚";
                         }
                         color: "#ffffff"
@@ -156,10 +179,12 @@ PanelWindow {
 
                     RowLayout {
                         Layout.fillWidth: true
+                        spacing: 6
                         Text {
                             text: root.appName
                             color: Qt.rgba(1, 1, 1, 0.58)
                             font { family: "Inter"; pixelSize: 11; weight: Font.Medium }
+                            elide: Text.ElideRight
                             Layout.fillWidth: true
                         }
                         Text {
@@ -231,6 +256,29 @@ PanelWindow {
                             Qt.openUrlExternally(root.resolvedThumb);
                             root.toastOpen = false;
                         }
+                    }
+                }
+
+                Rectangle {
+                    width: 20
+                    height: 20
+                    radius: 10
+                    Layout.alignment: Qt.AlignTop
+                    color: toastCloseHov.containsMouse ? "#45FF453A" : Qt.rgba(1, 1, 1, 0.08)
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: "✕"
+                        font { family: "Inter"; pixelSize: 10; weight: Font.Bold }
+                        color: "#EBEBF5"
+                    }
+
+                    MouseArea {
+                        id: toastCloseHov
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.toastOpen = false
                     }
                 }
             }

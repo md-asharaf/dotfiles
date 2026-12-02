@@ -6,7 +6,9 @@ from __future__ import annotations
 import datetime
 import json
 import os
+import re
 import shutil
+import signal
 import subprocess
 import threading
 import time
@@ -128,7 +130,20 @@ def read_battery() -> tuple[int, str]:
 
 
 def read_brightness() -> int:
-    """Return backlight percentage from brightnessctl -m."""
+    """Return backlight percentage from sysfs or brightnessctl."""
+    backlight_dir = Path("/sys/class/backlight")
+    if backlight_dir.is_dir():
+        for dev in sorted(backlight_dir.iterdir()):
+            cur_f = dev / "brightness"
+            max_f = dev / "max_brightness"
+            if cur_f.is_file() and max_f.is_file():
+                try:
+                    cur = int(cur_f.read_text(encoding="utf-8").strip())
+                    mx = int(max_f.read_text(encoding="utf-8").strip())
+                    if mx > 0:
+                        return max(0, min(100, round(100.0 * cur / mx)))
+                except Exception:
+                    pass
     rc, out = _run_cmd(["brightnessctl", "-m"], 0.4)
     if rc == 0 and out:
         cols = out.split(",")
@@ -221,7 +236,6 @@ def read_control_center() -> dict[str, Any]:
     bt_on, bt_devs = read_bluetooth()
     bright = read_brightness()
     _, pprof = _run_cmd(["powerprofilesctl", "get"], 0.3)
-    _, dnd_out = _run_cmd(["caelestia", "shell", "notifs", "isDndEnabled"], 0.35)
     _, caff_out = _run_cmd(["caelestia", "shell", "idleInhibitor", "isEnabled"], 0.35)
 
     return {
@@ -233,7 +247,7 @@ def read_control_center() -> dict[str, Any]:
         "btDevices": bt_devs,
         "brightness": bright,
         "powerProfile": pprof.strip() or "balanced",
-        "dndEnabled": dnd_out.strip().lower() == "true",
+        "dndEnabled": _load_dnd(),
         "caffeineEnabled": caff_out.strip().lower() == "true",
     }
 
@@ -294,7 +308,7 @@ def exec_control(req: dict[str, Any]) -> dict[str, Any]:
     elif op == "system_action":
         act = str(req.get("action", "")).strip()
         if act == "lock":
-            extras.spawn_detached(["caelestia", "shell", "lock", "lock"], isolate_scope=False)
+            extras.spawn_detached(["qs", "ipc", "-p", str(HOME / ".config/spotlight"), "call", "lock", "lock"], isolate_scope=False)
         elif act == "sleep":
             extras.spawn_detached(["systemctl", "suspend"], isolate_scope=False)
         elif act == "reboot":
@@ -302,7 +316,10 @@ def exec_control(req: dict[str, Any]) -> dict[str, Any]:
         elif act == "poweroff":
             extras.spawn_detached(["systemctl", "poweroff"], isolate_scope=False)
         elif act == "stop_record":
-            extras.spawn_detached(["caelestia", "record"], isolate_scope=False)
+            _reset_recording_state()
+            extras.spawn_detached(["caelestia", "record", "-c"], isolate_scope=False)
+        elif act == "pause_record":
+            toggle_recording_pause()
         return {}
     elif op == "cycle_power_profile":
         _, cur = _run_cmd(["powerprofilesctl", "get"], 0.3)
@@ -311,7 +328,7 @@ def exec_control(req: dict[str, Any]) -> dict[str, Any]:
         nxt = order[(order.index(cur_s) + 1) % len(order)] if cur_s in order else "balanced"
         _run_cmd(["powerprofilesctl", "set", nxt], 0.4)
     elif op == "toggle_dnd":
-        _run_cmd(["caelestia", "shell", "notifs", "toggleDnd"], 0.5)
+        notif_dnd_toggle()
     elif op == "toggle_caffeine":
         _run_cmd(["caelestia", "shell", "idleInhibitor", "toggle"], 0.5)
     elif op == "cycle_audio_output":
@@ -508,9 +525,8 @@ def run_capture(mode: str) -> None:
         ], isolate_scope=False)
         return
 
-    _QS_TOAST = "qs ipc -p ~/.config/spotlight call toast push"
     if mode == "color":
-        script = f"sleep 0.14; c=$(hyprpicker -a); [ -n \"$c\" ] && (notify-send -a ColorPicker \"Copied Color\" \"$c\"; {_QS_TOAST} \"ColorPicker||Copied Color||$c\")"
+        script = "sleep 0.14; c=$(hyprpicker -a); [ -n \"$c\" ] && notify-send -a ColorPicker \"Copied Color\" \"$c\""
         extras.spawn_detached(["bash", "-c", script], isolate_scope=False)
         return
 
@@ -519,15 +535,13 @@ def run_capture(mode: str) -> None:
             f"sleep 0.14; g=$(slurp) || exit 0; "
             f"grim -g \"$g\" {str(out_file)!r} && "
             f"wl-copy -t image/png < {str(out_file)!r} && "
-            f"(notify-send -a Screenshot -i {str(out_file)!r} 'Region Captured' 'Copied to clipboard & saved'; "
-            f"{_QS_TOAST} 'Screenshot||Region Captured||Copied to clipboard & saved')"
+            f"notify-send -a Screenshot -i {str(out_file)!r} 'Region Captured' 'Saved to {str(out_file)} & copied'"
         )
     elif mode == "fullscreen":
         script = (
             f"sleep 0.16; grim {str(out_file)!r} && "
             f"wl-copy -t image/png < {str(out_file)!r} && "
-            f"(notify-send -a Screenshot -i {str(out_file)!r} 'Screen Captured' 'Copied to clipboard & saved'; "
-            f"{_QS_TOAST} 'Screenshot||Screen Captured||Copied to clipboard & saved')"
+            f"notify-send -a Screenshot -i {str(out_file)!r} 'Screen Captured' 'Saved to {str(out_file)} & copied'"
         )
     elif mode == "window":
         script = (
@@ -535,8 +549,7 @@ def run_capture(mode: str) -> None:
             f"'import json,sys; d=json.load(sys.stdin); print(f\"{{d[\"at\"][0]}},{{d[\"at\"][1]}} {{d[\"size\"][0]}}x{{d[\"size\"][1]}}\")'); "
             f"[ -n \"$rect\" ] && grim -g \"$rect\" {str(out_file)!r} && "
             f"wl-copy -t image/png < {str(out_file)!r} && "
-            f"(notify-send -a Screenshot -i {str(out_file)!r} 'Window Captured' 'Copied to clipboard & saved'; "
-            f"{_QS_TOAST} 'Screenshot||Window Captured||Copied to clipboard & saved')"
+            f"notify-send -a Screenshot -i {str(out_file)!r} 'Window Captured' 'Saved to {str(out_file)} & copied'"
         )
     elif mode == "annotate":
         script = f"sleep 0.14; g=$(slurp) || exit 0; grim -g \"$g\" - | swappy -f -"
@@ -546,9 +559,7 @@ def run_capture(mode: str) -> None:
             "txt=$(grim -g \"$g\" - | tesseract stdin stdout -l eng --psm 6 2>/dev/null | sed -e 's/[[:space:]]*$//'); "
             "if [ -n \"$txt\" ]; then printf '%s' \"$txt\" | wl-copy; "
             "notify-send -a 'Screen OCR' 'Text Copied' \"$(printf '%s' \"$txt\" | head -c 140)\"; "
-            f"{_QS_TOAST} \"Screen OCR||Text Copied||$(printf '%s' \"$txt\" | head -c 140)\"; "
-            "else notify-send -a 'Screen OCR' 'No Text Detected' 'Try a clearer selection'; "
-            f"{_QS_TOAST} 'Screen OCR||No Text Detected||Try a clearer selection'; fi"
+            "else notify-send -a 'Screen OCR' 'No Text Detected' 'Try a clearer selection'; fi"
         )
     elif mode == "record_screen":
         extras.spawn_detached(["caelestia", "record", "-s", "-c"], isolate_scope=False)
@@ -650,6 +661,27 @@ def notif_clear_all() -> None:
     _run_cmd(["caelestia", "shell", "notifs", "clear"], 0.4)
 
 
+def should_skip_toast(notif: dict[str, Any]) -> bool:
+    """Return True for redundant banners already represented live in Dynamic Island."""
+    app = str(notif.get("appName") or "").strip().lower()
+    summary = str(notif.get("summary") or "").strip().lower()
+    return app == "caelestia-cli" and summary == "recording started"
+
+
+def _close_dbus_notif(notif_id: Any) -> None:
+    try:
+        nid = int(notif_id)
+    except (TypeError, ValueError):
+        return
+    if nid <= 0:
+        return
+    extras.spawn_detached([
+        "dbus-send", "--session", "--dest=org.freedesktop.Notifications",
+        "--type=method_call", "/org/freedesktop/Notifications",
+        "org.freedesktop.Notifications.CloseNotification", f"uint32:{nid}",
+    ], isolate_scope=False)
+
+
 def notif_clear_one(index: int) -> None:
     """Remove a single notification by index and mark it dismissed permanently."""
     items = _load_notifs()
@@ -658,6 +690,7 @@ def notif_clear_one(index: int) -> None:
         dismissed = _load_dismissed()
         dismissed.add(notif_key(removed))
         _save_dismissed(dismissed)
+        _close_dbus_notif(removed.get("notificationId"))
 
 
 def notif_dnd_toggle() -> bool:
@@ -665,6 +698,81 @@ def notif_dnd_toggle() -> bool:
     dnd = not _load_dnd()
     _save_dnd(dnd)
     return dnd
+
+
+_BAT_ALERT_STATE: dict[str, bool] = {"low": False, "crit": False}
+
+
+def check_battery_alerts(notify_fn: Any | None = None) -> str | None:
+    """Check battery percentage and emit low (<=20%) / critical (<=10%) alerts once per discharge cycle."""
+    pct, status = read_battery()
+    if pct < 0:
+        return None
+    if status != "Discharging":
+        if pct >= 25 or status in ("Charging", "Full"):
+            _BAT_ALERT_STATE["low"] = False
+            _BAT_ALERT_STATE["crit"] = False
+        return None
+
+    sender = notify_fn
+    if sender is None:
+        sender = lambda urgency, icon, title, body: extras.spawn_detached(
+            ["notify-send", "-u", urgency, "-a", "Battery", "-i", icon, title, body],
+            isolate_scope=False,
+        )
+
+    if pct <= 10:
+        if not _BAT_ALERT_STATE["crit"]:
+            _BAT_ALERT_STATE["crit"] = True
+            _BAT_ALERT_STATE["low"] = True
+            sender("critical", "battery-caution", "Critical Battery", f"{pct}% remaining — connect power now")
+            return "critical"
+    elif pct <= 20:
+        if not _BAT_ALERT_STATE["low"]:
+            _BAT_ALERT_STATE["low"] = True
+            sender("normal", "battery-low", "Low Battery", f"{pct}% remaining — connect charger soon")
+            return "low"
+    elif pct >= 25:
+        _BAT_ALERT_STATE["low"] = False
+        _BAT_ALERT_STATE["crit"] = False
+    return None
+
+
+_BT_SIGNAL_RE = re.compile(
+    r"/org/bluez/[^/]+/dev_([0-9A-Fa-f_]+):.*'org\.bluez\.Device1'.*'Connected':\s*<(true|false)>"
+)
+
+
+def parse_bt_signal(line: str) -> tuple[str, bool] | None:
+    """Parse a gdbus PropertiesChanged line for org.bluez.Device1.Connected."""
+    m = _BT_SIGNAL_RE.search(line)
+    if not m:
+        return None
+    mac = m.group(1).replace("_", ":").upper()
+    return mac, m.group(2) == "true"
+
+
+def parse_bt_info_name(info_text: str, fallback_mac: str) -> str:
+    """Extract friendly device Alias/Name from `bluetoothctl info` output."""
+    name = ""
+    for line in info_text.splitlines():
+        s = line.strip()
+        if s.startswith("Alias:"):
+            val = s.split(":", 1)[1].strip()
+            if val:
+                return val
+        elif s.startswith("Name:") and not name:
+            name = s.split(":", 1)[1].strip()
+    return name or fallback_mac
+
+
+def notify_bt_connection(mac: str, connected: bool) -> None:
+    """Emit Bluetooth connected/disconnected notification for a device MAC."""
+    rc, info = _run_cmd(["bluetoothctl", "info", mac], 0.8)
+    label = parse_bt_info_name(info if rc == 0 else "", mac)
+    title = "Bluetooth Connected" if connected else "Bluetooth Disconnected"
+    icon = "bluetooth-active" if connected else "bluetooth-disabled"
+    extras.spawn_detached(["notify-send", "-u", "low", "-a", "Bluetooth", "-i", icon, title, label], isolate_scope=False)
 
 
 # ── macOS MenuBar helpers ─────────────────────────────────────────────────────
@@ -729,6 +837,79 @@ def _resolve_app_name(client: dict[str, Any], class_to_app: dict[str, Any] | Non
     return cls.split(".")[-1].replace("-", " ").title()
 
 
+_REC_STATE: dict[str, Any] = {"pid": 0, "paused": False, "paused_at": 0.0, "paused_total": 0.0}
+
+
+def _reset_recording_state() -> None:
+    _REC_STATE.update({"pid": 0, "paused": False, "paused_at": 0.0, "paused_total": 0.0})
+
+
+def _find_recorder_pids() -> list[int]:
+    """Return sorted PIDs of running gpu-screen-recorder processes via /proc."""
+    pids: list[int] = []
+    proc_dir = Path("/proc")
+    try:
+        entries = proc_dir.iterdir()
+    except OSError:
+        return []
+    for entry in entries:
+        name = entry.name
+        if not name.isdigit():
+            continue
+        try:
+            if (entry / "comm").read_text(encoding="utf-8", errors="ignore").strip() == "gpu-screen-recorder":
+                pids.append(int(name))
+        except OSError:
+            continue
+    pids.sort()
+    return pids
+
+
+def toggle_recording_pause() -> bool:
+    """Send SIGUSR2 to the active gpu-screen-recorder process and track paused duration."""
+    pids = _find_recorder_pids()
+    if not pids:
+        _reset_recording_state()
+        return False
+    primary_pid = pids[0]
+    now = time.time()
+    if _REC_STATE["pid"] != primary_pid:
+        _REC_STATE.update({"pid": primary_pid, "paused": False, "paused_at": 0.0, "paused_total": 0.0})
+    try:
+        os.kill(primary_pid, signal.SIGUSR2)
+    except OSError:
+        _reset_recording_state()
+        return False
+    if not _REC_STATE["paused"]:
+        _REC_STATE["paused"] = True
+        _REC_STATE["paused_at"] = now
+    else:
+        if _REC_STATE["paused_at"] > 0:
+            _REC_STATE["paused_total"] += max(0.0, now - float(_REC_STATE["paused_at"]))
+        _REC_STATE["paused"] = False
+        _REC_STATE["paused_at"] = 0.0
+    return bool(_REC_STATE["paused"])
+
+
+def read_recording_state() -> dict[str, Any]:
+    """Return active recording status, pause state, and active elapsed seconds."""
+    pids = _find_recorder_pids()
+    if not pids:
+        _reset_recording_state()
+        return {"active": False, "paused": False, "elapsed": 0}
+    first_pid = pids[0]
+    if _REC_STATE["pid"] != first_pid:
+        _REC_STATE.update({"pid": first_pid, "paused": False, "paused_at": 0.0, "paused_total": 0.0})
+    elapsed = 0
+    try:
+        st = os.stat(f"/proc/{first_pid}")
+        end_ts = float(_REC_STATE["paused_at"]) if _REC_STATE["paused"] and _REC_STATE["paused_at"] > 0 else time.time()
+        elapsed = max(0, int(end_ts - st.st_ctime - float(_REC_STATE["paused_total"])))
+    except OSError:
+        elapsed = 0
+    return {"active": True, "paused": bool(_REC_STATE["paused"]), "elapsed": elapsed}
+
+
 def read_menubar_state(class_to_app: dict[str, Any] | None = None) -> dict[str, Any]:
     """Return active app name, workspaces with open app icons, and battery."""
     app_name = "Finder"
@@ -781,13 +962,15 @@ def read_menubar_state(class_to_app: dict[str, Any] | None = None) -> dict[str, 
 
     ws_ids = sorted(set(occupied) | {active_ws, 1, 2, 3, 4, 5})[:9]
     workspaces = [{"id": wid, "apps": ws_apps.get(wid, [])} for wid in ws_ids]
-    rc_rec, _ = _run_cmd(["pgrep", "-x", "gpu-screen-recorder"], 0.2)
+    rec = read_recording_state()
     return {
         "appName": app_name,
         "activeWs": active_ws,
         "workspaces": workspaces,
         "battery": _read_battery_info(),
-        "recording": rc_rec == 0,
+        "recording": rec["active"],
+        "recordingPaused": rec["paused"],
+        "recordingElapsed": rec["elapsed"],
     }
 
 

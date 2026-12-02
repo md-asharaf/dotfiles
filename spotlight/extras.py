@@ -443,25 +443,6 @@ if player and Path(sound).exists():
     timers.append({"pid": proc.pid, "label": label, "secs": secs, "endTs": end_ts, "durFmt": dur_fmt})
     _save_timers(timers)
 
-    if shutil.which("notify-send"):
-        subprocess.Popen(
-            [
-                "notify-send",
-                "-u",
-                "normal",
-                "-a",
-                "Spotlight",
-                "-i",
-                "alarm-symbolic",
-                "Timer Started",
-                f"{label} • {dur_fmt} (ends {end_hhmm})",
-            ],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            start_new_session=True,
-        )
-
 
 def cancel_timer(pid: int) -> None:
     """Terminate an active background timer by PID and update timer state."""
@@ -471,14 +452,6 @@ def cancel_timer(pid: int) -> None:
         pass
     timers = [t for t in load_active_timers() if t.get("pid") != pid]
     _save_timers(timers)
-    if shutil.which("notify-send"):
-        subprocess.Popen(
-            ["notify-send", "-u", "low", "-a", "Spotlight", "-i", "alarm-symbolic", "Timer Cancelled", ""],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            start_new_session=True,
-        )
 
 
 def query_timers(raw_q: str) -> list[dict[str, Any]]:

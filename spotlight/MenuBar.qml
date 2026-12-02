@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Controls
 import QtQuick.Effects
 import Quickshell
 import Quickshell.Wayland
@@ -75,7 +76,7 @@ PanelWindow {
     }
 
     Timer {
-        interval: 900
+        interval: root.recording ? 500 : 1200
         repeat: true
         running: true
         triggeredOnStart: true
@@ -245,26 +246,6 @@ PanelWindow {
             }
             spacing: 10
 
-            // Live Screen Recording Stop Pill
-            Rectangle {
-                visible: root.recording
-                width: 54
-                height: 20
-                radius: 10
-                color: "#D9FF453A"
-                Text {
-                    anchors.centerIn: parent
-                    text: "● REC"
-                    color: "#FFFFFF"
-                    font { family: "Inter"; pixelSize: 10; weight: Font.Bold }
-                }
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: root.systemAction("stop_record")
-                }
-            }
-
             // System Tray Icons
             Row {
                 id: trayRow
@@ -334,9 +315,9 @@ PanelWindow {
 
             // Wi-Fi button
             Rectangle {
-                width: 24
-                height: 20
-                radius: 5
+                width: 28
+                height: 24
+                radius: 6
                 color: wifiHov.hovered ? Qt.rgba(1, 1, 1, 0.14) : "transparent"
 
                 Text {
@@ -352,13 +333,15 @@ PanelWindow {
                     cursorShape: Qt.PointingHandCursor
                     onClicked: root.toggleControlCenter()
                 }
+                ToolTip.visible: wifiHov.hovered
+                ToolTip.text: "Network & Control Center"
             }
 
             // System Health / Widgets icon
             Rectangle {
-                width: 24
-                height: 20
-                radius: 5
+                width: 28
+                height: 24
+                radius: 6
                 color: root.widgetsActive ? Qt.rgba(0.04, 0.52, 1.0, 0.35) : (widBarHov.hovered ? Qt.rgba(1, 1, 1, 0.14) : "transparent")
 
                 Text {
@@ -374,13 +357,15 @@ PanelWindow {
                     cursorShape: Qt.PointingHandCursor
                     onClicked: root.toggleWidgets()
                 }
+                ToolTip.visible: widBarHov.hovered
+                ToolTip.text: "Desktop Widgets"
             }
 
             // Capture & Screen Record icon
             Rectangle {
-                width: 24
-                height: 20
-                radius: 5
+                width: 28
+                height: 24
+                radius: 6
                 color: capBarHov.hovered ? Qt.rgba(1, 1, 1, 0.14) : "transparent"
 
                 Text {
@@ -396,13 +381,15 @@ PanelWindow {
                     cursorShape: Qt.PointingHandCursor
                     onClicked: root.toggleCaptureBar()
                 }
+                ToolTip.visible: capBarHov.hovered
+                ToolTip.text: root.recording ? "Screenshot & Stop Recording" : "Screenshot & Screen Record"
             }
 
             // Control Center icon
             Rectangle {
-                width: 24
-                height: 20
-                radius: 5
+                width: 28
+                height: 24
+                radius: 6
                 color: ccHov.hovered ? Qt.rgba(1, 1, 1, 0.14) : "transparent"
 
                 Text {
@@ -418,13 +405,15 @@ PanelWindow {
                     cursorShape: Qt.PointingHandCursor
                     onClicked: root.toggleControlCenter()
                 }
+                ToolTip.visible: ccHov.hovered
+                ToolTip.text: "Control Center"
             }
 
             // Date & Time (opens Notification Center)
             Rectangle {
-                width: dateLabel.implicitWidth + 12
-                height: 20
-                radius: 5
+                width: dateLabel.implicitWidth + 14
+                height: 24
+                radius: 6
                 color: clkHov.hovered ? Qt.rgba(1, 1, 1, 0.14) : "transparent"
 
                 Text {
@@ -441,6 +430,8 @@ PanelWindow {
                     cursorShape: Qt.PointingHandCursor
                     onClicked: root.toggleNotifCenter()
                 }
+                ToolTip.visible: clkHov.hovered
+                ToolTip.text: "Notifications & Calendar"
             }
         }
     }

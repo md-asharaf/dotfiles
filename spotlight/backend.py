@@ -77,8 +77,8 @@ SYSTEM_ACTIONS = [
         "subtitle": "Lock current session",
         "keywords": "lock screen sleep",
         "icon": "system-lock-screen",
-        "cmd": ["caelestia", "shell", "lock", "lock"],
-        "altCmd": ["loginctl", "lock-session"],
+        "cmd": ["qs", "ipc", "-p", str(HOME / ".config/spotlight"), "call", "lock", "lock"],
+        "altCmd": ["caelestia", "shell", "lock", "lock"],
     },
     {
         "id": "sys_sleep",
@@ -1199,7 +1199,7 @@ def _start_notif_toasts(out_lock: "threading.Lock", backend: "SpotlightBackend")
             fresh = [n for n in widgets_backend.read_notif_store() if widgets_backend.notif_key(n) not in seen]
             for n in sorted(fresh, key=lambda x: str(x.get("time", ""))):
                 seen.add(widgets_backend.notif_key(n))
-                if widgets_backend._load_dnd():
+                if widgets_backend.should_skip_toast(n) or widgets_backend._load_dnd():
                     continue
                 shown = widgets_backend.present_notif(n, backend.class_to_app)
                 payload = {
@@ -1219,8 +1219,83 @@ def _start_notif_toasts(out_lock: "threading.Lock", backend: "SpotlightBackend")
     threading.Thread(target=_worker, daemon=True).start()
 
 
+def _start_hw_watch(out_lock: "threading.Lock", stop_event: "threading.Event") -> None:
+    import threading
+
+    def _worker() -> None:
+        last_bright: int | None = None
+        tick = 0
+        while not stop_event.is_set():
+            try:
+                bright = widgets_backend.read_brightness()
+                if bright != last_bright:
+                    last_bright = bright
+                    with out_lock:
+                        print(json.dumps({"type": "control_brightness", "data": {"brightness": bright}}), flush=True)
+                if tick % 75 == 0:
+                    widgets_backend.check_battery_alerts()
+            except Exception:
+                pass
+            tick += 1
+            stop_event.wait(0.2)
+
+    threading.Thread(target=_worker, daemon=True).start()
+
+
+def _set_pdeathsig() -> None:
+    import ctypes
+    import signal
+
+    try:
+        ctypes.CDLL("libc.so.6").prctl(1, signal.SIGTERM)
+    except Exception:
+        pass
+
+
+def _start_bt_watch(stop_event: "threading.Event") -> None:
+    import subprocess
+    import threading
+
+    if not shutil.which("gdbus") or not shutil.which("bluetoothctl"):
+        return
+
+    def _worker() -> None:
+        while not stop_event.is_set():
+            proc = None
+            try:
+                proc = subprocess.Popen(
+                    ["gdbus", "monitor", "--system", "--dest", "org.bluez"],
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                    text=True,
+                    preexec_fn=_set_pdeathsig,
+                )
+                assert proc.stdout is not None
+                for raw in proc.stdout:
+                    if stop_event.is_set():
+                        break
+                    parsed = widgets_backend.parse_bt_signal(raw)
+                    if parsed is not None:
+                        mac, connected = parsed
+                        widgets_backend.notify_bt_connection(mac, connected)
+            except Exception:
+                pass
+            finally:
+                if proc is not None and proc.poll() is None:
+                    try:
+                        proc.terminate()
+                    except OSError:
+                        pass
+            if stop_event.wait(3.0):
+                break
+
+    threading.Thread(target=_worker, daemon=True).start()
+
+
 def main() -> int:
     import threading
+
+    stop_event = threading.Event()
 
     def _mute_caelestia_async() -> None:
         # Wait briefly on cold boot so caelestia shell is up before muting duplicate popups
@@ -1228,7 +1303,8 @@ def main() -> int:
             rc, _ = widgets_backend._run_cmd(["caelestia", "shell", "notifs", "enableDnd"], 0.8)
             if rc == 0:
                 return
-            time.sleep(delay)
+            if stop_event.wait(delay):
+                return
 
     out_lock = threading.Lock()
 
@@ -1236,130 +1312,161 @@ def main() -> int:
         with out_lock:
             print(line, flush=True)
 
+    emit(json.dumps({"type": "notif_dnd", "dnd": widgets_backend._load_dnd()}))
     threading.Thread(target=_mute_caelestia_async, daemon=True).start()
     backend = SpotlightBackend()
     _start_notif_toasts(out_lock, backend)
     _start_audio_watch(out_lock)
-    for raw_line in sys.stdin:
-        line = raw_line.strip()
-        if not line:
-            continue
-        try:
-            req = json.loads(line)
-        except Exception:
-            continue
-
-        rtype = req.get("type")
-        if rtype == "refresh":
-            backend._refresh_clients()
-            backend._load_app_freq()
-            backend._load_apps()
-            backend._maybe_reload_zen()
-            emit(json.dumps({"type": "refreshed"}))
-        elif rtype == "query":
-            qid = req.get("id", 0)
-            q = req.get("q", "")
-            results = backend.query(q)
-            emit(json.dumps({"type": "results", "id": qid, "q": q, "results": results}))
-        elif rtype == "exec":
-            item = req.get("item") or {}
-            secondary = bool(req.get("secondary", False))
-            backend.execute(item, secondary=secondary)
-            emit(json.dumps({"type": "executed"}))
-        elif rtype == "clipboard_list":
-            cid_req = req.get("id", 0)
-            q = req.get("q", "")
-            items = extras.list_clipboard(q, limit=55)
-            emit(json.dumps({"type": "clipboard_list", "id": cid_req, "q": q, "items": items}))
-        elif rtype == "clipboard_preview":
-            cid = str(req.get("clipId", ""))
-            txt = extras.decode_clip_preview(cid)
-            emit(json.dumps({"type": "clipboard_preview", "clipId": cid, "text": txt}))
-        elif rtype == "clipboard_exec":
-            extras.copy_clipboard_id(str(req.get("clipId", "")))
-            emit(json.dumps({"type": "clipboard_done"}))
-        elif rtype == "clipboard_delete":
-            extras.delete_clipboard_entry(str(req.get("clipId", "")), str(req.get("rawSnippet", "")))
-            items = extras.list_clipboard(req.get("q", ""), limit=55)
-            emit(json.dumps({"type": "clipboard_list", "id": req.get("id", 0), "q": req.get("q", ""), "items": items}))
-        elif rtype == "clipboard_wipe":
-            extras.wipe_clipboard()
-            emit(json.dumps({"type": "clipboard_list", "id": req.get("id", 0), "q": "", "items": []}))
-        elif rtype == "switcher_list":
-            backend._refresh_clients()
-            items = extras.list_switcher_windows(backend.clients_cache, backend.class_to_app)
-            emit(json.dumps({"type": "switcher_list", "items": items}))
-        elif rtype == "switcher_focus":
-            addr = str(req.get("address", ""))
-            ws = str(req.get("workspace", ""))
-            if addr:
-                focus_hypr_window(addr, ws)
-            emit(json.dumps({"type": "switcher_done"}))
-        elif rtype == "switcher_close":
-            addr = str(req.get("address", ""))
-            if addr:
-                close_hypr_window(addr)
-            backend._refresh_clients()
-            items = extras.list_switcher_windows(backend.clients_cache, backend.class_to_app)
-            emit(json.dumps({"type": "switcher_list", "items": items}))
-        elif rtype == "dock_list":
-            backend._refresh_clients()
-            items = extras.list_dock_items(backend.apps, backend.class_to_app, backend.clients_cache)
-            emit(json.dumps({"type": "dock_list", "items": items}))
-        elif rtype == "dock_launch":
-            df = str(req.get("desktopFile", "")).strip()
-            addr = str(req.get("address", "")).strip()
-            ws = str(req.get("workspace", "")).strip()
-            if df:
-                extras.spawn_detached([str(DESKTOP_FOCUS_LAUNCH), df])
-            elif addr:
-                focus_hypr_window(addr, ws)
-            emit(json.dumps({"type": "dock_launched"}))
-        elif rtype == "dock_pin":
-            df = str(req.get("desktopFile", "")).strip()
-            pin = bool(req.get("pin", True))
-            extras.update_dock_pin(df, pin)
-            backend._refresh_clients()
-            items = extras.list_dock_items(backend.apps, backend.class_to_app, backend.clients_cache)
-            emit(json.dumps({"type": "dock_list", "items": items}))
-        elif rtype == "control_state":
-            emit(json.dumps({"type": "control_state", "data": widgets_backend.read_control_center()}))
-        elif rtype == "control_exec":
-            res = widgets_backend.exec_control(req)
-            msg_type = "control_brightness" if res.get("partial") else "control_state"
-            emit(json.dumps({"type": msg_type, "data": res}))
-        elif rtype == "widgets_state":
-            emit(json.dumps({"type": "widgets_state", "data": widgets_backend.read_desktop_snapshot()}))
-        elif rtype == "note_mutate":
-            notes = widgets_backend.mutate_note(str(req.get("op", "")), str(req.get("id", "")), str(req.get("text", "")))
-            emit(json.dumps({"type": "notes_updated", "notes": notes}))
-        elif rtype == "island_timers":
-            emit(json.dumps({"type": "island_timers", "timers": widgets_backend.read_island_timers()}))
-        elif rtype == "capture_run":
-            widgets_backend.run_capture(str(req.get("mode", "region")))
-            emit(json.dumps({"type": "capture_started"}))
-        elif rtype == "notif_list":
-            items, dnd = widgets_backend.read_notif_list()
-            items = [widgets_backend.present_notif(n, backend.class_to_app) for n in items]
-            emit(json.dumps({"type": "notif_list", "items": items, "dnd": dnd}))
-        elif rtype == "notif_clear_all":
-            widgets_backend.notif_clear_all()
-        elif rtype == "notif_clear_one":
-            idx = int(req.get("index", -1))
-            if idx >= 0:
-                widgets_backend.notif_clear_one(idx)
-        elif rtype == "notif_dnd_toggle":
-            dnd = widgets_backend.notif_dnd_toggle()
-            emit(json.dumps({"type": "notif_dnd", "dnd": dnd}))
-        elif rtype == "menubar_state":
-            emit(json.dumps({"type": "menubar_state", "data": widgets_backend.read_menubar_state(backend.class_to_app)}))
-        elif rtype == "menubar_ws":
-            widgets_backend.switch_workspace(int(req.get("id", 1)))
-        elif rtype == "wallpaper_list":
-            emit(json.dumps({"type": "wallpaper_list", "items": widgets_backend.read_wallpapers()}))
-        elif rtype == "media_focus":
-            widgets_backend.focus_media_source(str(req.get("identity", "")), str(req.get("title", "")))
+    _start_hw_watch(out_lock, stop_event)
+    _start_bt_watch(stop_event)
+    try:
+        for raw_line in sys.stdin:
+            line = raw_line.strip()
+            if not line:
+                continue
+            try:
+                req = json.loads(line)
+            except Exception:
+                continue
+            _dispatch_request(req, backend, emit)
+    finally:
+        stop_event.set()
     return 0
+
+
+def _dispatch_request(req: dict[str, Any], backend: "SpotlightBackend", emit: Any) -> None:
+    import threading
+
+    rtype = req.get("type")
+    if rtype == "refresh":
+        backend._refresh_clients()
+        backend._load_app_freq()
+        backend._load_apps()
+        backend._maybe_reload_zen()
+        emit(json.dumps({"type": "refreshed"}))
+    elif rtype == "query":
+        qid = req.get("id", 0)
+        q = req.get("q", "")
+        results = backend.query(q)
+        emit(json.dumps({"type": "results", "id": qid, "q": q, "results": results}))
+    elif rtype == "exec":
+        item = req.get("item") or {}
+        secondary = bool(req.get("secondary", False))
+        backend.execute(item, secondary=secondary)
+        emit(json.dumps({"type": "executed"}))
+    elif rtype == "clipboard_list":
+        cid_req = req.get("id", 0)
+        q = req.get("q", "")
+        items = extras.list_clipboard(q, limit=55)
+        emit(json.dumps({"type": "clipboard_list", "id": cid_req, "q": q, "items": items}))
+    elif rtype == "clipboard_preview":
+        cid = str(req.get("clipId", ""))
+        txt = extras.decode_clip_preview(cid)
+        emit(json.dumps({"type": "clipboard_preview", "clipId": cid, "text": txt}))
+    elif rtype == "clipboard_exec":
+        extras.copy_clipboard_id(str(req.get("clipId", "")))
+        emit(json.dumps({"type": "clipboard_done"}))
+    elif rtype == "clipboard_delete":
+        extras.delete_clipboard_entry(str(req.get("clipId", "")), str(req.get("rawSnippet", "")))
+        items = extras.list_clipboard(req.get("q", ""), limit=55)
+        emit(json.dumps({"type": "clipboard_list", "id": req.get("id", 0), "q": req.get("q", ""), "items": items}))
+    elif rtype == "clipboard_wipe":
+        extras.wipe_clipboard()
+        emit(json.dumps({"type": "clipboard_list", "id": req.get("id", 0), "q": "", "items": []}))
+    elif rtype == "switcher_list":
+        backend._refresh_clients()
+        items = extras.list_switcher_windows(backend.clients_cache, backend.class_to_app)
+        emit(json.dumps({"type": "switcher_list", "items": items}))
+    elif rtype == "switcher_focus":
+        addr = str(req.get("address", ""))
+        ws = str(req.get("workspace", ""))
+        if addr:
+            focus_hypr_window(addr, ws)
+        emit(json.dumps({"type": "switcher_done"}))
+    elif rtype == "switcher_close":
+        addr = str(req.get("address", ""))
+        if addr:
+            close_hypr_window(addr)
+        backend._refresh_clients()
+        items = extras.list_switcher_windows(backend.clients_cache, backend.class_to_app)
+        emit(json.dumps({"type": "switcher_list", "items": items}))
+    elif rtype == "dock_list":
+        backend._refresh_clients()
+        items = extras.list_dock_items(backend.apps, backend.class_to_app, backend.clients_cache)
+        emit(json.dumps({"type": "dock_list", "items": items}))
+    elif rtype == "dock_launch":
+        df = str(req.get("desktopFile", "")).strip()
+        addr = str(req.get("address", "")).strip()
+        ws = str(req.get("workspace", "")).strip()
+        if df:
+            extras.spawn_detached([str(DESKTOP_FOCUS_LAUNCH), df])
+        elif addr:
+            focus_hypr_window(addr, ws)
+        emit(json.dumps({"type": "dock_launched"}))
+    elif rtype == "dock_pin":
+        df = str(req.get("desktopFile", "")).strip()
+        pin = bool(req.get("pin", True))
+        extras.update_dock_pin(df, pin)
+        backend._refresh_clients()
+        items = extras.list_dock_items(backend.apps, backend.class_to_app, backend.clients_cache)
+        emit(json.dumps({"type": "dock_list", "items": items}))
+    elif rtype == "control_state":
+        emit(json.dumps({"type": "control_state", "data": widgets_backend.read_control_center()}))
+    elif rtype == "control_exec":
+        res = widgets_backend.exec_control(req)
+        msg_type = "control_brightness" if res.get("partial") else "control_state"
+        emit(json.dumps({"type": msg_type, "data": res}))
+        if req.get("op") == "toggle_dnd":
+            emit(json.dumps({"type": "notif_dnd", "dnd": bool(res.get("dndEnabled", False))}))
+        if req.get("op") == "system_action" and req.get("action") in ("stop_record", "pause_record"):
+            emit(json.dumps({"type": "menubar_state", "data": widgets_backend.read_menubar_state(backend.class_to_app)}))
+            if req.get("action") == "stop_record":
+                for delay in (0.35, 1.2):
+                    threading.Timer(
+                        delay,
+                        lambda: emit(json.dumps({"type": "menubar_state", "data": widgets_backend.read_menubar_state(backend.class_to_app)})),
+                    ).start()
+    elif rtype == "widgets_state":
+        emit(json.dumps({"type": "widgets_state", "data": widgets_backend.read_desktop_snapshot()}))
+    elif rtype == "note_mutate":
+        notes = widgets_backend.mutate_note(str(req.get("op", "")), str(req.get("id", "")), str(req.get("text", "")))
+        emit(json.dumps({"type": "notes_updated", "notes": notes}))
+    elif rtype == "island_timers":
+        emit(json.dumps({"type": "island_timers", "timers": widgets_backend.read_island_timers()}))
+    elif rtype == "cancel_timer":
+        extras.cancel_timer(int(req.get("pid", 0)))
+        emit(json.dumps({"type": "island_timers", "timers": widgets_backend.read_island_timers()}))
+    elif rtype == "capture_run":
+        mode = str(req.get("mode", "region"))
+        widgets_backend.run_capture(mode)
+        emit(json.dumps({"type": "capture_started"}))
+        if mode in ("record_screen", "record_region"):
+            for delay in (0.4, 1.2):
+                threading.Timer(
+                    delay,
+                    lambda: emit(json.dumps({"type": "menubar_state", "data": widgets_backend.read_menubar_state(backend.class_to_app)})),
+                ).start()
+    elif rtype == "notif_list":
+        items, dnd = widgets_backend.read_notif_list()
+        items = [widgets_backend.present_notif(n, backend.class_to_app) for n in items]
+        emit(json.dumps({"type": "notif_list", "items": items, "dnd": dnd}))
+    elif rtype == "notif_clear_all":
+        widgets_backend.notif_clear_all()
+    elif rtype == "notif_clear_one":
+        idx = int(req.get("index", -1))
+        if idx >= 0:
+            widgets_backend.notif_clear_one(idx)
+    elif rtype == "notif_dnd_toggle":
+        dnd = widgets_backend.notif_dnd_toggle()
+        emit(json.dumps({"type": "notif_dnd", "dnd": dnd}))
+    elif rtype == "menubar_state":
+        emit(json.dumps({"type": "menubar_state", "data": widgets_backend.read_menubar_state(backend.class_to_app)}))
+    elif rtype == "menubar_ws":
+        widgets_backend.switch_workspace(int(req.get("id", 1)))
+    elif rtype == "wallpaper_list":
+        emit(json.dumps({"type": "wallpaper_list", "items": widgets_backend.read_wallpapers()}))
+    elif rtype == "media_focus":
+        widgets_backend.focus_media_source(str(req.get("identity", "")), str(req.get("title", "")))
 
 
 if __name__ == "__main__":

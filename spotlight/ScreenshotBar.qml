@@ -10,13 +10,23 @@ Item {
 
     property bool open: false
     property var targetScreen: null
+    property bool recording: false
+    property bool recordingPaused: false
 
     signal captureRequested(string mode)
+    signal stopRecordRequested()
+    signal pauseRecordRequested()
     signal closeRequested()
 
     function trigger(mode): void {
         closeRequested();
-        captureRequested(mode);
+        if (mode === "stop_record") {
+            stopRecordRequested();
+        } else if (mode === "pause_record") {
+            pauseRecordRequested();
+        } else {
+            captureRequested(mode);
+        }
     }
 
     PanelWindow {
@@ -73,10 +83,14 @@ Item {
                     root.trigger("color");
                     event.accepted = true;
                 } else if (event.key === Qt.Key_V) {
-                    root.trigger("record_screen");
+                    root.trigger(root.recording ? "stop_record" : "record_screen");
                     event.accepted = true;
                 } else if (event.key === Qt.Key_G) {
-                    root.trigger("record_region");
+                    if (!root.recording)
+                        root.trigger("record_region");
+                    event.accepted = true;
+                } else if (event.key === Qt.Key_P && root.recording) {
+                    root.trigger("pause_record");
                     event.accepted = true;
                 }
             }
@@ -121,23 +135,46 @@ Item {
                     spacing: 6
 
                     Repeater {
-                        model: [
-                            { mode: "region", icon: "󰆞", label: "Region", hint: "R" },
-                            { mode: "fullscreen", icon: "󰍹", label: "Screen", hint: "F" },
-                            { mode: "window", icon: "󰖯", label: "Window", hint: "W" },
-                            { mode: "annotate", icon: "󰏫", label: "Edit", hint: "A" },
-                            { mode: "ocr", icon: "󰦨", label: "OCR Text", hint: "O" },
-                            { mode: "color", icon: "󰌁", label: "Color", hint: "C" },
-                            { mode: "record_screen", icon: "󰑊", label: "Record", hint: "V" },
-                            { mode: "record_region", icon: "󰻃", label: "Rec Area", hint: "G" }
-                        ]
+                        model: root.recording
+                            ? [
+                                { mode: "region", icon: "󰆞", label: "Region", hint: "R" },
+                                { mode: "fullscreen", icon: "󰍹", label: "Screen", hint: "F" },
+                                { mode: "window", icon: "󰖯", label: "Window", hint: "W" },
+                                { mode: "annotate", icon: "󰏫", label: "Edit", hint: "A" },
+                                { mode: "ocr", icon: "󰦨", label: "OCR Text", hint: "O" },
+                                { mode: "color", icon: "󰌁", label: "Color", hint: "C" },
+                                { mode: "pause_record", icon: root.recordingPaused ? "󰐊" : "󰏤", label: root.recordingPaused ? "Resume" : "Pause", hint: "P" },
+                                { mode: "stop_record", icon: "󰓛", label: "Stop Rec", hint: "V" }
+                            ]
+                            : [
+                                { mode: "region", icon: "󰆞", label: "Region", hint: "R" },
+                                { mode: "fullscreen", icon: "󰍹", label: "Screen", hint: "F" },
+                                { mode: "window", icon: "󰖯", label: "Window", hint: "W" },
+                                { mode: "annotate", icon: "󰏫", label: "Edit", hint: "A" },
+                                { mode: "ocr", icon: "󰦨", label: "OCR Text", hint: "O" },
+                                { mode: "color", icon: "󰌁", label: "Color", hint: "C" },
+                                { mode: "record_screen", icon: "󰑊", label: "Record", hint: "V" },
+                                { mode: "record_region", icon: "󰻃", label: "Rec Area", hint: "G" }
+                            ]
 
                         delegate: Rectangle {
                             required property var modelData
                             Layout.preferredWidth: 74
-                            Layout.preferredHeight: 44
+                            Layout.preferredHeight: 46
                             radius: 11
-                            color: btnHov.containsMouse ? "#32FFFFFF" : "#18FFFFFF"
+                            color: modelData.mode === "stop_record"
+                                ? (btnHov.containsMouse ? "#55FF453A" : "#35FF453A")
+                                : (btnHov.containsMouse ? "#32FFFFFF" : "#18FFFFFF")
+
+                            Text {
+                                anchors.top: parent.top
+                                anchors.right: parent.right
+                                anchors.topMargin: 3
+                                anchors.rightMargin: 5
+                                text: modelData.hint
+                                font { family: "JetBrainsMono Nerd Font"; pixelSize: 9; weight: Font.Bold }
+                                color: "#78EBEBF5"
+                            }
 
                             ColumnLayout {
                                 anchors.centerIn: parent
@@ -145,7 +182,9 @@ Item {
                                 Text {
                                     Layout.alignment: Qt.AlignHCenter
                                     text: modelData.icon
-                                    color: modelData.mode === "record_screen" ? "#FF5F57" : "#F5F5F7"
+                                    color: (modelData.mode === "record_screen" || modelData.mode === "stop_record")
+                                        ? "#FF5F57"
+                                        : (modelData.mode === "pause_record" ? "#FF9F0A" : "#F5F5F7")
                                     font { family: "JetBrainsMono Nerd Font"; pixelSize: 16 }
                                 }
                                 Text {
