@@ -2,7 +2,7 @@ return {
     -- Custom Apps
     terminal                   = "ghostty",
     browser                    = "zen",
-    editor                     = "antigravity-ide",
+    editor                     = "zeditor",
     fileExplorer               = "org.gnome.Nautilus",
     audioSettings              = "pavucontrol",
     termius                    = "termius",

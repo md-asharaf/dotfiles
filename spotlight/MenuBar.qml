@@ -122,11 +122,15 @@ PanelWindow {
                 radius: 5
                 color: (root.appleMenuOpen || logoHov.hovered) ? Qt.rgba(1, 1, 1, 0.18) : "transparent"
 
-                Text {
+                Image {
                     anchors.centerIn: parent
-                    text: ""
-                    color: "#ffffff"
-                    font { family: "Inter"; pixelSize: 14; weight: Font.Bold }
+                    width: 14
+                    height: 14
+                    source: Qt.resolvedUrl("assets/archlinux.svg")
+                    sourceSize: Qt.size(28, 28)
+                    fillMode: Image.PreserveAspectFit
+                    smooth: true
+                    mipmap: true
                 }
 
                 HoverHandler { id: logoHov }
