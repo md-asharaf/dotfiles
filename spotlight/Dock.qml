@@ -191,7 +191,7 @@ Item {
         color: "transparent"
 
         WlrLayershell.namespace: "dock"
-        WlrLayershell.layer: WlrLayer.Top
+        WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.exclusionMode: ExclusionMode.Ignore
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 
@@ -216,7 +216,7 @@ Item {
                 width: (root.dockShown || root.menuOpen)
                     ? Math.min(dockWin.implicitWidth, dockCard.width + 44)
                     : Math.max(420, root.staticRowWidth)
-                height: root.menuOpen ? 156 : (root.dockShown ? 114 : 5)
+                height: root.menuOpen ? 156 : (root.dockShown ? 114 : 6)
 
                 HoverHandler {
                     id: zoneHover

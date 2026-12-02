@@ -10,18 +10,6 @@ local function launch_or_focus(app_id, startup_class)
     )
 end
 
-hl.bind("Super+Space", hl.dsp.exec_cmd("~/.config/spotlight/spotlight-toggle"))
-
--- Frosted glass blur behind Quickshell macOS overlays
-hl.layer_rule({ match = { namespace = "spotlight|clipboard|switcher|dock|island|controlcenter|widgets|capturebar|notifcenter|menubar|notifbanner" }, blur = true, ignore_alpha = 0.40 })
-
--- YouTube PWA (Super + Y)
-hl.bind("Super+Y", launch_or_focus("chrome-agimnkijcaahngcdmfeangaknmldooml-Default", "crx_agimnkijcaahngcdmfeangaknmldooml"))
-
--- Fuzzel launcher transparency ignore (blur = true is already set in rules.lua)
-hl.layer_rule({ match = { namespace = "launcher" }, ignore_alpha = 0.5 })
-
-
 -- Unbind upstream default binds before rebinding them (keeps SUPER+Arrows purely for workspace navigation)
 local function unbind_all(keys)
     if type(keys) == "table" then
@@ -38,19 +26,22 @@ unbind_all(vars.kbFileExplorer)
 unbind_all(vars.kbClipboard)
 unbind_all({ vars.kbWindowCycleNext, vars.kbWindowCyclePrev })
 unbind_all({ "SUPER + Left", "SUPER + Right", "SUPER + Up", "SUPER + Down" })
-unbind_all({ "SUPER + SHIFT + S", "SUPER + CTRL + C", "SUPER + CTRL + W", "SUPER + CTRL + I", "SUPER + CTRL + N" })
+unbind_all({ "SUPER + SHIFT + S", "SUPER + CTRL + C", "SUPER + CTRL + W", "SUPER + CTRL + I", "SUPER + N" })
+unbind_all({ "SUPER + SPACE", "SUPER + Y" })
 
 hl.bind("SUPER + V", hl.dsp.exec_cmd("~/.config/spotlight/spotlight-toggle clipboard toggle"))
 hl.bind("SUPER + SHIFT + S", hl.dsp.exec_cmd("~/.config/spotlight/spotlight-toggle capture toggle"))
 hl.bind("SUPER + CTRL + C", hl.dsp.exec_cmd("~/.config/spotlight/spotlight-toggle control toggle"))
 hl.bind("SUPER + CTRL + W", hl.dsp.exec_cmd("~/.config/spotlight/spotlight-toggle widgets toggle"))
 hl.bind("SUPER + CTRL + I", hl.dsp.exec_cmd("~/.config/spotlight/spotlight-toggle island toggle"))
-hl.bind("SUPER + CTRL + N", hl.dsp.exec_cmd("~/.config/spotlight/spotlight-toggle notifcenter toggle"))
+hl.bind("SUPER + N", hl.dsp.exec_cmd("~/.config/spotlight/spotlight-toggle notifcenter toggle"))
 
 hl.bind("SUPER + Left", hl.dsp.focus({ workspace = "-1" }), { repeating = true })
 hl.bind("SUPER + Up", hl.dsp.focus({ workspace = "-1" }), { repeating = true })
 hl.bind("SUPER + Right", hl.dsp.focus({ workspace = "+1" }), { repeating = true })
 hl.bind("SUPER + Down", hl.dsp.focus({ workspace = "+1" }), { repeating = true })
+hl.bind("Super+Space", hl.dsp.exec_cmd("~/.config/spotlight/spotlight-toggle"))
+hl.bind("Super+Y", launch_or_focus("chrome-agimnkijcaahngcdmfeangaknmldooml-Default", "crx_agimnkijcaahngcdmfeangaknmldooml"))
 
 -- Custom Scratchpad Keybinds
 hl.bind(vars.kbTerminal, fn.toggle("scratch-terminal"))
@@ -66,6 +57,10 @@ hl.bind(vars.kbEditor, launch_or_focus(vars.editor, "antigravity-ide"))
 hl.bind(vars.kbFileExplorer, launch_or_focus(vars.fileExplorer, "org.gnome.Nautilus"))
 hl.bind(vars.kbTermius, launch_or_focus(vars.termius, "Termius"))
 hl.bind(vars.kbPostman, launch_or_focus(vars.postman, "Postman"))
+
+-- Custom Layer Rules for Spotlight
+hl.layer_rule({ match = { namespace = "launcher" }, ignore_alpha = 0.5 })
+hl.layer_rule({ match = { namespace = "spotlight|clipboard|switcher|dock|island|controlcenter|widgets|capturebar|notifcenter|menubar|notifbanner" }, blur = true, ignore_alpha = 0.40 })
 
 -- Custom Scratchpads
 hl.window_rule({
