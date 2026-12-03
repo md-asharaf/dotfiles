@@ -13,21 +13,30 @@ Rectangle {
     property int userIndex: userModel.lastIndex >= 0 ? userModel.lastIndex : 0
     property string errorText: ""
 
-    // Background wallpaper
     Image {
+        id: bgImg
         anchors.fill: parent
         source: config.Background || "wall.jpg"
         fillMode: Image.PreserveAspectCrop
-        cache: true
+        asynchronous: true
+        visible: false
     }
 
-    // Subtle dark scrim
+    MultiEffect {
+        anchors.fill: bgImg
+        source: bgImg
+        visible: bgImg.status === Image.Ready
+        blurEnabled: true
+        blur: 0.42
+        blurMax: 44
+        saturation: 0.08
+    }
+
     Rectangle {
         anchors.fill: parent
-        color: Qt.rgba(0.05, 0.05, 0.08, 0.40)
+        color: Qt.rgba(0.04, 0.04, 0.07, 0.36)
     }
 
-    // Top-center macOS Clock & Date
     Column {
         anchors {
             top: parent.top
@@ -46,7 +55,7 @@ Rectangle {
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
             color: "#ffffff"
-            font { family: config.Font || "Inter"; pixelSize: 96; weight: Font.Bold; letterSpacing: -2 }
+            font { family: "Inter Display"; pixelSize: 96; weight: Font.Bold; letterSpacing: -2 }
             text: Qt.formatTime(clockTick.now, "hh:mm")
         }
     }
@@ -60,7 +69,6 @@ Rectangle {
         onTriggered: now = new Date()
     }
 
-    // Bottom-center Avatar + Username + Password Pill
     Column {
         anchors {
             bottom: parent.bottom
@@ -69,14 +77,13 @@ Rectangle {
         }
         spacing: 14
 
-        // Circular Avatar
         Rectangle {
-            width: 84
-            height: 84
-            radius: 42
+            width: 88
+            height: 88
+            radius: 44
             anchors.horizontalCenter: parent.horizontalCenter
             color: Qt.rgba(1, 1, 1, 0.14)
-            border.color: Qt.rgba(1, 1, 1, 0.35)
+            border.color: Qt.rgba(1, 1, 1, 0.42)
             border.width: 2
 
             Item {
@@ -118,7 +125,6 @@ Rectangle {
             }
         }
 
-        // Username (click to cycle users if multiple)
         Text {
             id: userNameLabel
             anchors.horizontalCenter: parent.horizontalCenter
@@ -136,15 +142,27 @@ Rectangle {
             }
         }
 
-        // Frosted Password Pill
         Rectangle {
+            id: pwdPill
             anchors.horizontalCenter: parent.horizontalCenter
-            width: 236
-            height: 36
-            radius: 18
+            width: 248
+            height: 38
+            radius: 19
             color: Qt.rgba(1, 1, 1, 0.18)
-            border.color: root.errorText !== "" ? "#ff5f57" : Qt.rgba(1, 1, 1, 0.28)
+            border.color: root.errorText !== "" ? "#ff5f57" : Qt.rgba(1, 1, 1, 0.30)
             border.width: 1
+
+            property real shakeX: 0
+            transform: Translate { x: pwdPill.shakeX }
+
+            SequentialAnimation {
+                id: shakeAnim
+                NumberAnimation { target: pwdPill; property: "shakeX"; to: -10; duration: 45 }
+                NumberAnimation { target: pwdPill; property: "shakeX"; to: 10; duration: 45 }
+                NumberAnimation { target: pwdPill; property: "shakeX"; to: -7; duration: 45 }
+                NumberAnimation { target: pwdPill; property: "shakeX"; to: 7; duration: 45 }
+                NumberAnimation { target: pwdPill; property: "shakeX"; to: 0; duration: 45 }
+            }
 
             TextInput {
                 id: passwordInput
@@ -182,11 +200,11 @@ Rectangle {
                     verticalCenter: parent.verticalCenter
                     rightMargin: 5
                 }
-                width: 26
-                height: 26
-                radius: 13
+                width: 28
+                height: 28
+                radius: 14
                 visible: passwordInput.text.length > 0
-                color: Qt.rgba(1, 1, 1, 0.28)
+                color: loginHover.containsMouse ? Qt.rgba(1, 1, 1, 0.38) : Qt.rgba(1, 1, 1, 0.25)
 
                 Text {
                     anchors.centerIn: parent
@@ -196,7 +214,9 @@ Rectangle {
                 }
 
                 MouseArea {
+                    id: loginHover
                     anchors.fill: parent
+                    hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     onClicked: sddm.login(userNameLabel.text, passwordInput.text, root.sessionIndex)
                 }
@@ -206,12 +226,11 @@ Rectangle {
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
             text: root.errorText !== "" ? root.errorText : "Press Enter to Unlock"
-            color: root.errorText !== "" ? "#ff8a80" : Qt.rgba(1, 1, 1, 0.6)
+            color: root.errorText !== "" ? "#ff8a80" : Qt.rgba(1, 1, 1, 0.62)
             font { family: config.Font || "Inter"; pixelSize: 11 }
         }
     }
 
-    // Bottom-right Power & Session Controls
     Row {
         anchors {
             bottom: parent.bottom
@@ -220,7 +239,6 @@ Rectangle {
         }
         spacing: 14
 
-        // Session pill
         Rectangle {
             height: 28
             width: sessionText.implicitWidth + 24
@@ -232,7 +250,7 @@ Rectangle {
                 anchors.centerIn: parent
                 color: "#ffffff"
                 font { family: config.Font || "Inter"; pixelSize: 12 }
-                text: sessionModel.data(sessionModel.index(root.sessionIndex, 0), Qt.UserRole + 1) || "Hyprland"
+                text: sessionModel.data(sessionModel.index(root.sessionIndex, 0), Qt.UserRole + 4) || "Hyprland"
             }
 
             MouseArea {
@@ -245,7 +263,6 @@ Rectangle {
             }
         }
 
-        // Sleep
         Rectangle {
             width: 28; height: 28; radius: 14
             color: Qt.rgba(1, 1, 1, 0.14)
@@ -254,7 +271,6 @@ Rectangle {
             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: sddm.suspend() }
         }
 
-        // Restart
         Rectangle {
             width: 28; height: 28; radius: 14
             color: Qt.rgba(1, 1, 1, 0.14)
@@ -263,7 +279,6 @@ Rectangle {
             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: sddm.reboot() }
         }
 
-        // Shut Down
         Rectangle {
             width: 28; height: 28; radius: 14
             color: Qt.rgba(1, 1, 1, 0.14)
@@ -276,7 +291,8 @@ Rectangle {
     Connections {
         target: sddm
         function onLoginFailed() {
-            root.errorText = "Incorrect password";
+            root.errorText = "Incorrect Password";
+            shakeAnim.restart();
             passwordInput.text = "";
             passwordInput.forceActiveFocus();
         }

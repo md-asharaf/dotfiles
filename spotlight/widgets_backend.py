@@ -308,7 +308,7 @@ def exec_control(req: dict[str, Any]) -> dict[str, Any]:
     elif op == "system_action":
         act = str(req.get("action", "")).strip()
         if act == "lock":
-            extras.spawn_detached(["qs", "ipc", "-p", str(HOME / ".config/spotlight"), "call", "lock", "lock"], isolate_scope=False)
+            extras.spawn_detached(["caelestia", "shell", "lock", "lock"], isolate_scope=False)
         elif act == "sleep":
             extras.spawn_detached(["systemctl", "suspend"], isolate_scope=False)
         elif act == "reboot":

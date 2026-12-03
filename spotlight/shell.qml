@@ -329,13 +329,6 @@ ShellRoot {
         }
     }
 
-    IpcHandler {
-        target: "lock"
-        function lock(): void { lockScreen.lockNow(); }
-        function unlock(): void { lockScreen.unlockNow(); }
-        function isLocked(): bool { return lockScreen.locked; }
-    }
-
     Timer {
         id: dockRefreshDebounce
         interval: 45
@@ -625,13 +618,6 @@ ShellRoot {
         onStopRecordRequested: root.sendBackend({ type: "control_exec", op: "system_action", action: "stop_record" })
         onPauseRecordRequested: root.sendBackend({ type: "control_exec", op: "system_action", action: "pause_record" })
         onCloseRequested: root.captureOpen = false
-    }
-
-    LockScreen {
-        id: lockScreen
-        batteryPct: (root.menuBarData && root.menuBarData.battery && root.menuBarData.battery.percent !== undefined) ? root.menuBarData.battery.percent : -1
-        batteryCharging: !!(root.menuBarData && root.menuBarData.battery && root.menuBarData.battery.charging)
-        onSleepRequested: root.sendBackend({ type: "control_exec", op: "system_action", action: "sleep" })
     }
 
     Timer {

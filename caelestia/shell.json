@@ -87,9 +87,6 @@
             "wallpapers": true
         }
     },
-    "lock": {
-        "useWallpaper": true
-    },
     "notifs": {
         "openExpanded": false
     },

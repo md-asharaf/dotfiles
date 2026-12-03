@@ -26,7 +26,7 @@ unbind_all(vars.kbFileExplorer)
 unbind_all(vars.kbClipboard)
 unbind_all({ vars.kbWindowCycleNext, vars.kbWindowCyclePrev })
 unbind_all({ "SUPER + Left", "SUPER + Right", "SUPER + Up", "SUPER + Down" })
-unbind_all({ "SUPER + SHIFT + S", "SUPER + CTRL + C", "SUPER + CTRL + W", "SUPER + CTRL + I", "SUPER + N", vars.kbColorPicker, vars.kbLock })
+unbind_all({ "SUPER + SHIFT + S", "SUPER + CTRL + C", "SUPER + CTRL + W", "SUPER + CTRL + I", "SUPER + N", vars.kbColorPicker })
 unbind_all({ "SUPER + SPACE", "SUPER + Y" })
 
 hl.bind("SUPER + V", hl.dsp.exec_cmd("~/.config/spotlight/spotlight-toggle clipboard toggle"))
@@ -36,7 +36,6 @@ hl.bind("SUPER + CTRL + W", hl.dsp.exec_cmd("~/.config/spotlight/spotlight-toggl
 hl.bind("SUPER + CTRL + I", hl.dsp.exec_cmd("~/.config/spotlight/spotlight-toggle island toggle"))
 hl.bind(vars.kbColorPicker, hl.dsp.exec_cmd('bash -c \'c=$(hyprpicker -a); [ -n "$c" ] && notify-send -a ColorPicker "Copied Color" "$c"\''))
 hl.bind("SUPER + N", hl.dsp.exec_cmd("~/.config/spotlight/spotlight-toggle notifcenter toggle"))
-hl.bind(vars.kbLock, hl.dsp.exec_cmd("~/.config/spotlight/spotlight-toggle lock lock"))
 
 hl.bind("SUPER + Left", hl.dsp.focus({ workspace = "-1" }), { repeating = true })
 hl.bind("SUPER + Up", hl.dsp.focus({ workspace = "-1" }), { repeating = true })

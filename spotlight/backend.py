@@ -77,8 +77,8 @@ SYSTEM_ACTIONS = [
         "subtitle": "Lock current session",
         "keywords": "lock screen sleep",
         "icon": "system-lock-screen",
-        "cmd": ["qs", "ipc", "-p", str(HOME / ".config/spotlight"), "call", "lock", "lock"],
-        "altCmd": ["caelestia", "shell", "lock", "lock"],
+        "cmd": ["caelestia", "shell", "lock", "lock"],
+        "altCmd": ["loginctl", "lock-session"],
     },
     {
         "id": "sys_sleep",
