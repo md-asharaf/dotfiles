@@ -316,7 +316,6 @@ def exec_control(req: dict[str, Any]) -> dict[str, Any]:
         elif act == "poweroff":
             extras.spawn_detached(["systemctl", "poweroff"], isolate_scope=False)
         elif act == "stop_record":
-            _reset_recording_state()
             extras.spawn_detached(["caelestia", "record", "-c"], isolate_scope=False)
         elif act == "pause_record":
             toggle_recording_pause()
@@ -857,7 +856,8 @@ def _find_recorder_pids() -> list[int]:
         if not name.isdigit():
             continue
         try:
-            if (entry / "comm").read_text(encoding="utf-8", errors="ignore").strip() == "gpu-screen-recorder":
+            program = (entry / "cmdline").read_bytes().split(b"\0", 1)[0]
+            if os.path.basename(program) == b"gpu-screen-recorder":
                 pids.append(int(name))
         except OSError:
             continue

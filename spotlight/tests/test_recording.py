@@ -1,5 +1,8 @@
+import shutil
 import signal
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -58,6 +61,41 @@ class RecordingStateTests(unittest.TestCase):
         ):
             state = widgets_backend.read_recording_state()
         self.assertEqual(state, {"active": True, "paused": False, "elapsed": 0})
+
+
+class RecorderProcessTests(unittest.TestCase):
+    def test_finds_a_running_recorder_despite_truncated_process_name(self):
+        with tempfile.TemporaryDirectory() as folder:
+            fake = Path(folder) / "gpu-screen-recorder"
+            fake.symlink_to(shutil.which("sleep"))
+            proc = subprocess.Popen([str(fake), "30"])
+            try:
+                self.assertIn(proc.pid, widgets_backend._find_recorder_pids())
+            finally:
+                proc.kill()
+                proc.wait()
+
+
+class StopRecordingTests(unittest.TestCase):
+    def setUp(self):
+        widgets_backend._reset_recording_state()
+
+    def test_paused_time_stays_excluded_while_the_recorder_is_still_saving(self):
+        with (
+            mock.patch.object(widgets_backend, "_find_recorder_pids", return_value=[4321]),
+            mock.patch.object(widgets_backend.os, "stat", return_value=mock.Mock(st_ctime=1000.0)),
+            mock.patch.object(widgets_backend.os, "kill"),
+            mock.patch.object(widgets_backend.extras, "spawn_detached"),
+            mock.patch.object(widgets_backend.time, "time") as clock,
+        ):
+            clock.return_value = 1010.0
+            widgets_backend.toggle_recording_pause()
+            clock.return_value = 1070.0
+            widgets_backend.toggle_recording_pause()
+            clock.return_value = 1075.0
+            widgets_backend.exec_control({"op": "system_action", "action": "stop_record"})
+            state = widgets_backend.read_recording_state()
+        self.assertEqual(state["elapsed"], 15)
 
 
 if __name__ == "__main__":
