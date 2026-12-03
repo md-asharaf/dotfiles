@@ -54,7 +54,7 @@ hl.bind(vars.kbMusic, fn.toggle("scratch-spotify"))
 
 -- Custom Launch-or-Focus App Keybinds
 hl.bind(vars.kbBrowser, launch_or_focus(vars.browser, "zen"))
-hl.bind(vars.kbEditor, launch_or_focus(vars.editor, "antigravity-ide"))
+hl.bind(vars.kbEditor, launch_or_focus(vars.editor, "dev.zed.Zed"))
 hl.bind(vars.kbFileExplorer, launch_or_focus(vars.fileExplorer, "org.gnome.Nautilus"))
 hl.bind(vars.kbTermius, launch_or_focus(vars.termius, "Termius"))
 hl.bind(vars.kbPostman, launch_or_focus(vars.postman, "Postman"))
